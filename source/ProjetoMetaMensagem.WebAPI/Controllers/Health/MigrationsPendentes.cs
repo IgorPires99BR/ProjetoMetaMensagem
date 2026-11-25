@@ -292,6 +292,12 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Health
                   );
                   CREATE INDEX IX_DisparoLoteItem_Fila ON DisparoLoteItem (Status, ProximaTentativaEm, Ordem);
                   CREATE INDEX IX_DisparoLoteItem_Contato ON DisparoLoteItem (ContatoId, Status);"),
+
+            new("BD/63", "HistoricoDisparo", "UsuarioId",
+                "ALTER TABLE HistoricoDisparo ADD UsuarioId UNIQUEIDENTIFIER NULL;"),
+
+            new("BD/63", "DisparoLote", "UsuarioId",
+                "ALTER TABLE DisparoLote ADD UsuarioId UNIQUEIDENTIFIER NULL;"),
         };
     }
 }

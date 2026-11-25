@@ -145,6 +145,9 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Health
 
             new("BD/62", "DisparoLote"),
             new("BD/62", "DisparoLoteItem"),
+
+            new("BD/63", "HistoricoDisparo", "UsuarioId"),
+            new("BD/63", "DisparoLote", "UsuarioId"),
         };
     }
 }
