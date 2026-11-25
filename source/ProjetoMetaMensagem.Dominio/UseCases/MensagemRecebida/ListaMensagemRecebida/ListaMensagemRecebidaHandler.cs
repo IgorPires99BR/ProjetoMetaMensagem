@@ -46,6 +46,15 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaMensagemRec
                 var itens = await _unitOfWork.MensagemRecebida
                     .ListarConversaUnificadaPaginada(command.EmpresaId, command.ContatoId, command.Pagina, command.TamanhoPagina);
 
+                // Uma consulta por pagina, so se houver template nela: a empresa tem poucos modelos.
+                var templatesPorId = new Dictionary<Guid, Entidades.Template>();
+                if (itens.Any(x => x.TemplateId.HasValue))
+                {
+                    templatesPorId = (await _unitOfWork.Template.ObterPorEmpresa(command.EmpresaId))
+                        .GroupBy(t => t.Id)
+                        .ToDictionary(g => g.Key, g => g.First());
+                }
+
                 // A busca vem desc (mais recente primeiro, pra paginacao); devolve em ordem
                 // cronologica (asc) pro chat renderizar de cima pra baixo.
                 var resultadoDto = itens
@@ -60,7 +69,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaMensagemRec
                         Status = x.Status,
                         Erro = x.Erro,
                         MidiaId = x.MidiaId,
-                        TipoMidia = x.TipoMidia
+                        TipoMidia = x.TipoMidia,
+                        Template = x.TemplateId.HasValue
+                            ? TemplateNoChat.Montar(templatesPorId.GetValueOrDefault(x.TemplateId.Value), x.PayloadEnvio)
+                            : null
                     })
                     .ToList();
 

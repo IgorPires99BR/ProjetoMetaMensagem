@@ -38,6 +38,8 @@ namespace ProjetoMetaMensagem.Dominio.Entidades
         // De onde saiu o disparo (Disparador, Agendador, Flow, Chat) -- ver OrigemDisparo.
         // Nulo em historico gravado antes desta coluna existir.
         public string? Origem { get; set; }
+        // Quem disparou pelo Disparador ou pelo Chat manual. Nulo nos envios automaticos.
+        public Guid? UsuarioId { get; set; }
     }
 
     public class UltimoDisparoContato

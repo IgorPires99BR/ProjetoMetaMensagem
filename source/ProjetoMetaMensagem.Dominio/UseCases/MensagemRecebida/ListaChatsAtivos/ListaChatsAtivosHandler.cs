@@ -99,10 +99,9 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaChatsAtivos
                 // banco tinha conversa duplicada pro mesmo contato. O indice unico (BD/34) evita
                 // a duplicata na origem; isto aqui garante que, mesmo se algo escapar, a tela
                 // continua carregando em vez de derrubar o atendimento inteiro.
-                var nomePorContato = contatos
-                    .Where(c => !string.IsNullOrWhiteSpace(c.NomeContato))
+                var contatoPorId = contatos
                     .GroupBy(c => c.Id)
-                    .ToDictionary(g => g.Key, g => g.First().NomeContato!);
+                    .ToDictionary(g => g.Key, g => g.First());
 
                 // Estado de flow ativo por contato (bot vs vendedor), buscado em lote pelo mesmo
                 // motivo do ObterPorIds acima: evitar N+1 na tela mais acessada do sistema.
@@ -130,11 +129,20 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaChatsAtivos
 
                      var contatoId = maisRecente.ContatoId;
                      estadoPorContato.TryGetValue(contatoId, out var estado);
+                     contatoPorId.TryGetValue(contatoId, out var contato);
+                     var nomeContato = string.IsNullOrWhiteSpace(contato?.NomeContato) ? null : contato!.NomeContato!.Trim();
+                     var nomeCliente = string.IsNullOrWhiteSpace(contato?.NomeCliente) ? null : contato!.NomeCliente!.Trim();
 
                      return new ChatAtivoObjeto
                      {
                          ContatoId = contatoId,
-                         NomeContato = nomePorContato.TryGetValue(contatoId, out var nome) ? nome : "Contato " + maisRecente.Telefone,
+                         // Sem nome da pessoa, o da empresa cliente identifica melhor que o telefone.
+                         NomeContato = nomeContato ?? nomeCliente ?? "Contato " + maisRecente.Telefone,
+                         // So quando acrescenta algo: repetir o mesmo nome em duas linhas so ocupa espaco.
+                         NomeCliente = nomeContato != null && nomeCliente != null
+                                       && !nomeCliente.Equals(nomeContato, StringComparison.OrdinalIgnoreCase)
+                             ? nomeCliente
+                             : null,
                          Telefone = maisRecente.Telefone,
                          UltimaMensagem = maisRecente.Conteudo,
                          DataUltimaMensagem = maisRecente.Data,

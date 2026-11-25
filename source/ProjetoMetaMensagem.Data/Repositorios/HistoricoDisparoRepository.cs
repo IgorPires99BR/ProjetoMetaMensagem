@@ -34,7 +34,8 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                     {nameof(historico.TipoMidia)},
                     {nameof(historico.PayloadEnvio)},
                     {nameof(historico.Origem)},
-                    {nameof(historico.MotivoFalha)}
+                    {nameof(historico.MotivoFalha)},
+                    {nameof(historico.UsuarioId)}
                 )
                 VALUES (
                     @{nameof(historico.Id)},
@@ -49,7 +50,8 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                     @{nameof(historico.TipoMidia)},
                     @{nameof(historico.PayloadEnvio)},
                     @{nameof(historico.Origem)},
-                    @{nameof(historico.MotivoFalha)}
+                    @{nameof(historico.MotivoFalha)},
+                    @{nameof(historico.UsuarioId)}
                 );";
 
             // Garante que a data seja preenchida caso não tenha sido setada na entidade

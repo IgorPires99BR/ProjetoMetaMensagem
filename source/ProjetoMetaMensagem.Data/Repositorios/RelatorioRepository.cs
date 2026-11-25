@@ -1,4 +1,5 @@
 using Dapper;
+using ProjetoMetaMensagem.Dominio.Common;
 using ProjetoMetaMensagem.Dominio.Interfaces.Repositorios;
 using System;
 using System.Collections.Generic;
@@ -29,10 +30,18 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                     h.DataEnvio AS DataHora,
                     h.StatusEntrega AS Status,
                     h.Origem AS Origem,
-                    h.MotivoFalha AS MotivoFalha
+                    h.MotivoFalha AS MotivoFalha,
+                    -- Envio sem origem e historico antigo, de antes da coluna Origem: nao da para
+                    -- saber se foi pessoa ou sistema, entao fica em branco.
+                    CASE
+                        WHEN h.Origem IN (@OrigemDisparador, @OrigemChat) THEN u.Nome
+                        WHEN h.Origem IS NULL THEN NULL
+                        ELSE 'SISTEMA'
+                    END AS Usuario
                 FROM HistoricoDisparo h
                 INNER JOIN Empresa e ON e.Id = h.EmpresaId
                 LEFT JOIN Contato c ON c.Id = h.ContatoId
+                LEFT JOIN Usuario u ON u.Id = h.UsuarioId
                 WHERE h.EmpresaId = @EmpresaId
                   AND (@DataInicio IS NULL OR h.DataEnvio >= @DataInicio)
                   AND (@DataFim IS NULL OR h.DataEnvio <= @DataFim)
@@ -47,7 +56,8 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                     m.DataRecebimento AS DataHora,
                     NULL AS Status,
                     NULL AS Origem,
-                    NULL AS MotivoFalha
+                    NULL AS MotivoFalha,
+                    NULL AS Usuario
                 FROM MensagemRecebida m
                 INNER JOIN Empresa e ON e.Id = m.EmpresaId
                 WHERE m.EmpresaId = @EmpresaId
@@ -66,7 +76,9 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 // mais comum) nao trazia NADA, porque toda mensagem do dia e posterior a 00:00.
                 DataFim = dataFim?.Date.AddDays(1).AddTicks(-1),
                 Skip = pagina * tamanhoPagina,
-                Take = tamanhoPagina
+                Take = tamanhoPagina,
+                OrigemDisparador = OrigemDisparo.DisparadorDeMensagem,
+                OrigemChat = OrigemDisparo.ChatManual
             };
 
             var resultado = await _session.Connection.QueryAsync<RelatorioMensagemDto>(sql, parametros, transaction: _session.Transaction);

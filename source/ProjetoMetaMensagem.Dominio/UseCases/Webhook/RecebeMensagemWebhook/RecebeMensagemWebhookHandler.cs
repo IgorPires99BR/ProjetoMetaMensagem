@@ -194,6 +194,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Webhook.RecebeMensagemWebhook
                                     msgMeta.From,
                                     change.Value.Contacts?.FirstOrDefault()?.Profile?.Name);
                             }
+                            else
+                            {
+                                await PreencherNomeDoPerfilAsync(contato, change.Value.Contacts?.FirstOrDefault()?.Profile?.Name);
+                            }
 
                             var novaMensagem = new Entidades.MensagemRecebida
                             {
@@ -221,7 +225,19 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Webhook.RecebeMensagemWebhook
                             {
                                 novaMensagem.MidiaId = msgMeta.Image.Id;
                                 novaMensagem.TipoMidia = "image";
-                                novaMensagem.Conteudo = "[Imagem]";
+                                novaMensagem.Conteudo = TextoOu(msgMeta.Image.Caption, "[Imagem]");
+                            }
+                            else if (msgMeta.Type == "video" && msgMeta.Video != null)
+                            {
+                                novaMensagem.MidiaId = msgMeta.Video.Id;
+                                novaMensagem.TipoMidia = "video";
+                                novaMensagem.Conteudo = TextoOu(msgMeta.Video.Caption, "[Vídeo]");
+                            }
+                            else if (msgMeta.Type == "sticker" && msgMeta.Sticker != null)
+                            {
+                                novaMensagem.MidiaId = msgMeta.Sticker.Id;
+                                novaMensagem.TipoMidia = "sticker";
+                                novaMensagem.Conteudo = "[Figurinha]";
                             }
                             else if (msgMeta.Type == "audio" && msgMeta.Audio != null)
                             {
@@ -233,7 +249,9 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Webhook.RecebeMensagemWebhook
                             {
                                 novaMensagem.MidiaId = msgMeta.Document.Id;
                                 novaMensagem.TipoMidia = "document";
-                                novaMensagem.Conteudo = "[Documento]";
+                                // Primeira linha = nome do arquivo (o chat usa no link), depois a legenda.
+                                var legenda = string.IsNullOrWhiteSpace(msgMeta.Document.Caption) ? "" : "\n" + msgMeta.Document.Caption!.Trim();
+                                novaMensagem.Conteudo = TextoOu(msgMeta.Document.Filename, "[Documento]") + legenda;
                             }
                             else if (msgMeta.Type == "button" && msgMeta.Button != null)
                             {
@@ -412,6 +430,28 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Webhook.RecebeMensagemWebhook
 
         // O Contato pertence a um usuario, nao a empresa direto: usa o primeiro admin dela, que e
         // quem "recebe" o lead. Falha aqui nao derruba o webhook -- a mensagem ja foi salva.
+        private static string TextoOu(string? texto, string padrao) =>
+            string.IsNullOrWhiteSpace(texto) ? padrao : texto.Trim();
+
+        // Contato importado sem nome (ou criado aqui antes, so com o telefone) aparecia no chat como
+        // "Contato 5511...". Quando ele responde, o nome do perfil do WhatsApp ocupa a vaga; nome
+        // cadastrado nunca e sobrescrito. Falha aqui nao pode atrapalhar o recebimento da mensagem.
+        private async Task PreencherNomeDoPerfilAsync(Entidades.Contato contato, string? nomePerfil)
+        {
+            if (string.IsNullOrWhiteSpace(nomePerfil)) return;
+            if (!string.IsNullOrWhiteSpace(contato.NomeContato) && contato.NomeContato != contato.Telefone) return;
+
+            try
+            {
+                if (await _unitOfWork.Contato.PreencherNomeSeVazio(contato.Id, nomePerfil.Trim()) > 0)
+                    contato.NomeContato = nomePerfil.Trim();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Falha ao gravar o nome do perfil no contato {ContatoId}", contato.Id);
+            }
+        }
+
         private async Task<Entidades.Contato?> CriarContatoDoRemetenteAsync(Guid empresaId, string telefone, string? nomePerfil)
         {
             try

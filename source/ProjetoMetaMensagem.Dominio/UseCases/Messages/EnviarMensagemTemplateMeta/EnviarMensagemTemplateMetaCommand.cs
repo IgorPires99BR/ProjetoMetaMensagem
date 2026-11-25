@@ -20,5 +20,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemTemplateMe
         // Sempre fixado por quem monta o command (controller, worker ou service) -- ver
         // OrigemDisparo. Nao vem do corpo da requisicao nesta rota.
         public string Origem { get; set; } = ProjetoMetaMensagem.Dominio.Common.OrigemDisparo.DisparadorDeMensagem;
+
+        // Do token, preenchido pelo controller: aparece no relatorio de mensagens. Nulo nos envios automaticos.
+        public Guid? UsuarioIdSolicitante { get; set; }
     }
 }

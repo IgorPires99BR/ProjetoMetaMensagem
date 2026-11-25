@@ -27,24 +27,27 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         // Janela em que a consulta periodica ainda olha um Pix depois da validade.
         private static readonly TimeSpan ToleranciaAposExpirar = TimeSpan.FromHours(2);
 
-        // O QR do Asaas continua pagavel por meses depois do vencimento, com o valor do dia do
-        // envio (juros parados). Passou disso sem pagamento, a cobranca e cancelada no Asaas.
-        // Folga de 30 min para nao cancelar um Pix pago no ultimo minuto e ainda nao liquidado.
+        // O QR do Asaas continua pagavel por meses depois do vencimento, mas com o valor do dia do
+        // envio (juros parados). Por isso, passada a validade, o Pix e trocado por outro com os
+        // encargos do dia (cobranca ativa) ou cancelado (inativa). Folga de 30 min para nao mexer
+        // num Pix pago no ultimo minuto e ainda nao liquidado.
         private static readonly TimeSpan CancelarAposExpirar = TimeSpan.FromMinutes(30);
 
         private readonly IUnitOfWork _unitOfWork;
         private readonly IProvedoresCobranca _provedores;
         private readonly ICriptografiaService _criptografia;
         private readonly INotificadorCobranca _notificador;
+        private readonly IPreparadorCobrancaPix _preparadorPix;
         private readonly ILogger<BaixaCobrancaPix> _logger;
 
         public BaixaCobrancaPix(IUnitOfWork unitOfWork, IProvedoresCobranca provedores, ICriptografiaService criptografia,
-                                INotificadorCobranca notificador, ILogger<BaixaCobrancaPix> logger)
+                                INotificadorCobranca notificador, IPreparadorCobrancaPix preparadorPix, ILogger<BaixaCobrancaPix> logger)
         {
             _unitOfWork = unitOfWork;
             _provedores = provedores;
             _criptografia = criptografia;
             _notificador = notificador;
+            _preparadorPix = preparadorPix;
             _logger = logger;
         }
 
@@ -89,12 +92,16 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                 var consulta = await provedor.ConsultarCobrancaAsync(cobranca.PixIdExterno, tokenConta);
                 if (!consulta.Paga)
                 {
-                    if (podeCancelar && cobranca.PixExpiraEm.HasValue && HorarioBrasilia.Agora() > cobranca.PixExpiraEm.Value + CancelarAposExpirar
-                        && consulta.Pendente)
+                    if (podeCancelar && cobranca.PixExpiraEm.HasValue && HorarioBrasilia.Agora() > cobranca.PixExpiraEm.Value + CancelarAposExpirar)
                     {
-                        await provedor.CancelarCobrancaAsync(cobranca.PixIdExterno, tokenConta);
-                        _logger.LogInformation("Pix {Provedor}: cobranca {CobrancaId} expirada sem pagamento, cancelada no provedor ({IdExterno}).",
-                            provedor.Nome, cobranca.Id, cobranca.PixIdExterno);
+                        if (cobranca.Ativo && await RenovarAsync(cobranca)) return false;
+
+                        if (consulta.Pendente && StatusCobrancaCliente.EmAberto(cobranca.Status))
+                        {
+                            await provedor.CancelarCobrancaAsync(cobranca.PixIdExterno, tokenConta);
+                            _logger.LogInformation("Pix {Provedor}: cobranca {CobrancaId} expirada sem pagamento, cancelada no provedor ({IdExterno}).",
+                                provedor.Nome, cobranca.Id, cobranca.PixIdExterno);
+                        }
                     }
                     return false;
                 }
@@ -117,6 +124,31 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                 _logger.LogWarning(ex, "Pix: falha ao conferir a cobranca {CobrancaId} ({IdExterno}).", cobranca.Id, cobranca.PixIdExterno);
                 return false;
             }
+        }
+
+        // Cobranca vencida continua pagavel (decisao do Igor, 2026-11-25): o Pix vencido da lugar a
+        // outro, no mesmo link, com multa e juros do dia, valido ate o fim do dia. false = nao da
+        // para renovar (contato inativo, empresa sem Pix) e o Pix antigo ainda nao foi mexido.
+        private async Task<bool> RenovarAsync(CobrancaCliente cobranca)
+        {
+            var contato = (await _unitOfWork.Contato.ObterPorIds(cobranca.EmpresaId, new[] { cobranca.ContatoId })).FirstOrDefault();
+            if (contato == null || !contato.Ativo) return false;
+
+            var dados = await _unitOfWork.DadosBancariosEmpresa.ObterPorEmpresa(cobranca.EmpresaId);
+            if (dados == null || !dados.CobrancaPixAtiva) return false;
+
+            var pixAnterior = cobranca.PixIdExterno;
+            var preparada = await _preparadorPix.GarantirPixAsync(cobranca, contato, HorarioBrasilia.Agora());
+
+            // Daqui em diante o Pix antigo ja foi tratado (cancelado, ou pago e baixado): um erro
+            // so adia a renovacao para a proxima rodada, sem cancelar de novo.
+            if (preparada.Erro != null)
+                _logger.LogWarning("Pix: cobranca {CobrancaId} vencida nao foi renovada ({IdExterno}): {Erro}", cobranca.Id, pixAnterior, preparada.Erro);
+            else
+                _logger.LogInformation("Pix: cobranca {CobrancaId} vencida renovada com encargos do dia ({Anterior} -> {Novo}, R$ {Valor}).",
+                    cobranca.Id, pixAnterior, cobranca.PixIdExterno, cobranca.ValorCobrado);
+
+            return true;
         }
     }
 }

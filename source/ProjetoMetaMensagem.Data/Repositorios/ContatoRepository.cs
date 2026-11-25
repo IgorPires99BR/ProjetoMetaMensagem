@@ -268,5 +268,17 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 new { EmpresaId = empresaId, Ids = idsLista },
                 transaction: _session.Transaction);
         }
+
+        // Condicao no proprio UPDATE: um nome digitado na tela entre a leitura e aqui nao e sobrescrito.
+        public async Task<int> PreencherNomeSeVazio(Guid id, string nome)
+        {
+            var sql = @"
+                UPDATE Contato
+                SET NomeContato = LEFT(@Nome, 255)
+                WHERE Id = @Id
+                  AND (NomeContato IS NULL OR LTRIM(RTRIM(NomeContato)) = '' OR NomeContato = Telefone)";
+
+            return await _session.Connection.ExecuteAsync(sql, new { Id = id, Nome = nome }, transaction: _session.Transaction);
+        }
     }
 }

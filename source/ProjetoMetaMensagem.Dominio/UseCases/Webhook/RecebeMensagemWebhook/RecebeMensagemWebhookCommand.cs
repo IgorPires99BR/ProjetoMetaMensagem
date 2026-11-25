@@ -184,6 +184,14 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Webhook.RecebeMensagemWebhook
         [JsonProperty("document")]
         public WebhookDocumentCommand? Document { get; set; }
 
+        [JsonPropertyName("video")]
+        [JsonProperty("video")]
+        public WebhookVideoCommand? Video { get; set; }
+
+        [JsonPropertyName("sticker")]
+        [JsonProperty("sticker")]
+        public WebhookStickerCommand? Sticker { get; set; }
+
         // Resposta a um botao de template (type = "button"): a Meta manda o texto do botao
         // que o cliente tocou. Sem mapear isto, a resposta virava "[Midia do tipo button]" --
         // o texto se perdia e nenhum flow conseguia casar a palavra-chave dele.
@@ -290,6 +298,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Webhook.RecebeMensagemWebhook
         [JsonPropertyName("id")]
         [JsonProperty("id")]
         public string? Id { get; set; }
+
+        [JsonPropertyName("caption")]
+        [JsonProperty("caption")]
+        public string? Caption { get; set; }
     }
 
     public class WebhookAudioCommand
@@ -300,6 +312,34 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Webhook.RecebeMensagemWebhook
     }
 
     public class WebhookDocumentCommand
+    {
+        [JsonPropertyName("id")]
+        [JsonProperty("id")]
+        public string? Id { get; set; }
+
+        [JsonPropertyName("filename")]
+        [JsonProperty("filename")]
+        public string? Filename { get; set; }
+
+        [JsonPropertyName("caption")]
+        [JsonProperty("caption")]
+        public string? Caption { get; set; }
+    }
+
+    // GIF do WhatsApp tambem chega como video (mp4), nao ha tipo "gif" no webhook.
+    public class WebhookVideoCommand
+    {
+        [JsonPropertyName("id")]
+        [JsonProperty("id")]
+        public string? Id { get; set; }
+
+        [JsonPropertyName("caption")]
+        [JsonProperty("caption")]
+        public string? Caption { get; set; }
+    }
+
+    // Figurinha (webp, estatica ou animada).
+    public class WebhookStickerCommand
     {
         [JsonPropertyName("id")]
         [JsonProperty("id")]

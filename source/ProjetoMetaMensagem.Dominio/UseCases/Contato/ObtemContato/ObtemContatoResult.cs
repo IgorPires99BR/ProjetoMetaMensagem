@@ -48,5 +48,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Contato.ObtemContato
         public DateTime? DataInativacao { get; set; }
         public string? OrigemAnuncio { get; set; }
         public DateTime? OrigemData { get; set; }
+
+        // Cobrancas ativas vencidas e nao pagas (tela Cobrancas de Clientes). Zero = em dia.
+        public int CobrancasEmAtraso { get; set; }
+        public decimal? ValorEmAtraso { get; set; }
+        public DateTime? VencimentoMaisAntigoEmAtraso { get; set; }
     }
 }

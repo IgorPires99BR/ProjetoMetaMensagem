@@ -51,7 +51,7 @@ public class BaixaCobrancaAsaasTeste
     }
 
     [Fact]
-    public async Task Consulta_periodica_cancela_no_Asaas_o_Pix_que_passou_da_validade()
+    public async Task Consulta_periodica_cancela_no_Asaas_o_Pix_vencido_quando_a_empresa_desligou_o_Pix()
     {
         var cenario = new Cenario(statusNoAsaas: "OVERDUE");
         cenario.Cobranca.PixExpiraEm = HorarioBrasilia.Agora().AddHours(-1);
@@ -59,7 +59,82 @@ public class BaixaCobrancaAsaasTeste
         await cenario.Baixa.ConsultarPendentesAsync();
 
         Assert.Equal(new[] { cenario.Cobranca.PixIdExterno }, cenario.Pix.Canceladas);
+        Assert.Empty(cenario.Pix.Criadas);
         Assert.Equal(StatusCobrancaCliente.Pendente, cenario.Cobranca.Status);
+    }
+
+    // --- Cobranca vencida continua pagavel: o Pix vencido vira outro com os juros do dia ---
+
+    [Fact]
+    public async Task Consulta_periodica_troca_o_Pix_vencido_por_outro_com_os_juros_do_dia_no_mesmo_link()
+    {
+        var cenario = new Cenario(statusNoAsaas: "OVERDUE", empresaComPix: true);
+        var agora = HorarioBrasilia.Agora();
+        cenario.Cobranca.DataVencimento = agora.Date.AddDays(-5);
+        cenario.Cobranca.PixExpiraEm = agora.AddHours(-1);
+        var txidOriginal = cenario.Cobranca.Txid;
+
+        await cenario.Baixa.ConsultarPendentesAsync();
+
+        Assert.Equal(new[] { "pay_123" }, cenario.Pix.Canceladas);
+        Assert.Equal(413.78m, Assert.Single(cenario.Pix.Criadas).Valor); // 405 + multa 8,10 + juros 0,68 (5 dias)
+        Assert.Equal("pay_novo", cenario.Cobranca.PixIdExterno);
+        Assert.Equal(txidOriginal, cenario.Cobranca.Txid);
+        Assert.True(cenario.Cobranca.PixExpiraEm > agora);
+        Assert.Equal(1, cenario.Repositorio.PixAtualizados);
+        Assert.True(cenario.Cobranca.Ativo);
+        Assert.Equal(StatusCobrancaCliente.Pendente, cenario.Cobranca.Status);
+    }
+
+    [Fact]
+    public async Task Pix_vencido_de_cobranca_inativa_e_cancelado_e_nao_renovado()
+    {
+        var cenario = new Cenario(statusNoAsaas: "OVERDUE", empresaComPix: true);
+        cenario.Cobranca.Ativo = false;
+        cenario.Cobranca.PixExpiraEm = HorarioBrasilia.Agora().AddHours(-1);
+
+        await cenario.Baixa.ConsultarPendentesAsync();
+
+        Assert.Equal(new[] { "pay_123" }, cenario.Pix.Canceladas);
+        Assert.Empty(cenario.Pix.Criadas);
+    }
+
+    [Fact]
+    public async Task Pix_vencido_de_contato_inativo_e_cancelado_e_nao_renovado()
+    {
+        var cenario = new Cenario(statusNoAsaas: "OVERDUE", empresaComPix: true);
+        cenario.Contato.Ativo = false;
+        cenario.Cobranca.PixExpiraEm = HorarioBrasilia.Agora().AddHours(-1);
+
+        await cenario.Baixa.ConsultarPendentesAsync();
+
+        Assert.Equal(new[] { "pay_123" }, cenario.Pix.Canceladas);
+        Assert.Empty(cenario.Pix.Criadas);
+    }
+
+    [Fact]
+    public async Task Pix_vencido_ha_poucos_minutos_ainda_nao_e_trocado()
+    {
+        var cenario = new Cenario(statusNoAsaas: "PENDING", empresaComPix: true);
+        cenario.Cobranca.PixExpiraEm = HorarioBrasilia.Agora().AddMinutes(-10);
+
+        await cenario.Baixa.ConsultarPendentesAsync();
+
+        Assert.Empty(cenario.Pix.Canceladas);
+        Assert.Empty(cenario.Pix.Criadas);
+    }
+
+    [Fact]
+    public async Task Pix_vencido_pago_no_ultimo_minuto_da_baixa_e_nao_gera_outro()
+    {
+        var cenario = new Cenario(statusNoAsaas: "RECEIVED", empresaComPix: true);
+        cenario.Cobranca.PixExpiraEm = HorarioBrasilia.Agora().AddHours(-1);
+
+        await cenario.Baixa.ConsultarPendentesAsync();
+
+        Assert.Equal(StatusCobrancaCliente.Paga, cenario.Cobranca.Status);
+        Assert.Empty(cenario.Pix.Criadas);
+        Assert.Empty(cenario.Pix.Canceladas);
     }
 
     [Fact]
@@ -662,15 +737,28 @@ public class BaixaCobrancaAsaasTeste
         public NotificadorFalso Notificador { get; } = new();
         public BaixaCobrancaPix Baixa { get; }
 
+        public Contato Contato { get; }
+        public CobrancaRepositorioFalso Repositorio { get; }
+
         // dadosDaEmpresa informado = cobranca feita na conta Mercado Pago da empresa (nao na plataforma).
+        // empresaComPix = a empresa ainda tem cobranca Pix ativa, recebida na plataforma: o Pix
+        // vencido pode ser renovado. Sem isso a empresa aparece com o Pix desligado.
         public Cenario(string statusNoAsaas, IProvedorCobranca? ativo = null, string? provedorDaCobranca = null,
-                       DadosBancariosEmpresa? dadosDaEmpresa = null)
+                       DadosBancariosEmpresa? dadosDaEmpresa = null, bool empresaComPix = false)
         {
+            var empresaId = dadosDaEmpresa?.EmpresaId ?? Guid.NewGuid();
+            Contato = new Contato
+            {
+                Id = Guid.NewGuid(), EmpresaId = empresaId, Telefone = "5511999990000", NomeCliente = "Maria Souza",
+                DiaVencimento = 20, ValorFatura = 405m, TaxaJuros = 2m, TaxaJurosMensal = 1m
+            };
             Cobranca = new CobrancaCliente
             {
-                EmpresaId = dadosDaEmpresa?.EmpresaId ?? Guid.NewGuid(),
+                EmpresaId = empresaId,
+                ContatoId = Contato.Id,
                 Valor = 405m,
                 ValorCobrado = 405m,
+                DataVencimento = HorarioBrasilia.Agora().Date,
                 PixIdExterno = "pay_123",
                 PixExpiraEm = HorarioBrasilia.Agora().AddHours(5),
                 Provedor = provedorDaCobranca,
@@ -678,10 +766,19 @@ public class BaixaCobrancaAsaasTeste
             };
             Cobranca.Txid = CobrancaCliente.TxidDe(Cobranca.Id);
 
+            var dados = dadosDaEmpresa ?? new DadosBancariosEmpresa
+            {
+                EmpresaId = empresaId, CobrancaPixAtiva = empresaComPix, RecebimentoNaPlataforma = true
+            };
+
             Pix = new PixFalso(statusNoAsaas);
-            _unitOfWork = new UnitOfWorkFalso(new CobrancaRepositorioFalso(Cobranca),
-                dadosDaEmpresa == null ? null : new DadosBancariosFalso(dadosDaEmpresa));
-            Baixa = new BaixaCobrancaPix(_unitOfWork, new ProvedoresFalsos(ativo ?? Pix, Pix), new CriptografiaFalsa(), Notificador, NullLogger<BaixaCobrancaPix>.Instance);
+            Repositorio = new CobrancaRepositorioFalso(Cobranca);
+            _unitOfWork = new UnitOfWorkFalso(Repositorio, new DadosBancariosFalso(dados),
+                new EmpresaFalsa(new Empresa { Id = empresaId, Nome = "Sebrecon", Cnpj = "19.183.412/0001-32" }),
+                new ContatoFalso(Contato));
+            var provedores = new ProvedoresFalsos(ativo ?? Pix, Pix);
+            var preparador = new PreparadorCobrancaPix(_unitOfWork, Pix, provedores, new CriptografiaFalsa(), NullLogger<PreparadorCobrancaPix>.Instance);
+            Baixa = new BaixaCobrancaPix(_unitOfWork, provedores, new CriptografiaFalsa(), Notificador, preparador, NullLogger<BaixaCobrancaPix>.Instance);
         }
 
         private readonly UnitOfWorkFalso _unitOfWork;
@@ -863,6 +960,7 @@ public class BaixaCobrancaAsaasTeste
         public Task<IEnumerable<CobrancaCliente>> ObterPorEmpresa(Guid? empresaIdSolicitante, string? status, DateTime? dataInicio = null, DateTime? dataFim = null, bool apenasInativas = false) => throw new NotSupportedException();
         public Task<int> MarcarPaga(Guid id, Guid? empresaIdSolicitante, DateTime dataPagamento) => throw new NotSupportedException();
         public Task<int> MarcarVencida(Guid id) => throw new NotSupportedException();
+        public Task<IEnumerable<CobrancaCliente>> ObterEmAtraso(Guid? empresaIdSolicitante, DateTime hoje) => throw new NotSupportedException();
 
         public Task<int> Inativar(Guid id, Guid? empresaIdSolicitante, DateTime agora)
         {
@@ -878,16 +976,38 @@ public class BaixaCobrancaAsaasTeste
         }
     }
 
+    private class ContatoFalso : IContatoRepository
+    {
+        private readonly Contato _contato;
+        public ContatoFalso(Contato contato) => _contato = contato;
+
+        public Task<IEnumerable<Contato>> ObterPorIds(Guid empresaId, IEnumerable<Guid> ids) =>
+            Task.FromResult(ids.Contains(_contato.Id) ? new[] { _contato } : Enumerable.Empty<Contato>());
+
+        public Task Incluir(Contato contato) => throw new NotSupportedException();
+        public Task<int> Alterar(Contato contato, Guid? empresaIdSolicitante) => throw new NotSupportedException();
+        public Task<ResultadoExclusaoContato> Excluir(string id, Guid? empresaIdSolicitante) => throw new NotSupportedException();
+        public Task<int> Reativar(Guid id, Guid? empresaIdSolicitante) => throw new NotSupportedException();
+        public Task<Contato?> ObterPorTelefone(Guid empresaId, string telefone) => throw new NotSupportedException();
+        public Task<IEnumerable<Guid>> ObterEmpresasComTelefone(IEnumerable<Guid> empresas, IEnumerable<string> telefones) => throw new NotSupportedException();
+        public Task<Contato?> ObterPorId(Guid id, Guid? empresaIdSolicitante) => throw new NotSupportedException();
+        public Task<IEnumerable<Contato>> ObterPorEmpresa(Guid? empresaId, bool apenasInativos = false) => throw new NotSupportedException();
+        public Task<int> PreencherNomeSeVazio(Guid id, string nome) => throw new NotSupportedException();
+    }
+
     private class UnitOfWorkFalso : IUnitOfWork
     {
         private readonly IDadosBancariosEmpresaRepository? _dadosBancarios;
         private readonly IEmpresaRepository? _empresa;
+        private readonly IContatoRepository? _contato;
 
-        public UnitOfWorkFalso(ICobrancaClienteRepository cobrancas, IDadosBancariosEmpresaRepository? dadosBancarios = null, IEmpresaRepository? empresa = null)
+        public UnitOfWorkFalso(ICobrancaClienteRepository cobrancas, IDadosBancariosEmpresaRepository? dadosBancarios = null,
+                               IEmpresaRepository? empresa = null, IContatoRepository? contato = null)
         {
             CobrancaCliente = cobrancas;
             _dadosBancarios = dadosBancarios;
             _empresa = empresa;
+            _contato = contato;
         }
 
         public ICobrancaClienteRepository CobrancaCliente { get; }
@@ -898,7 +1018,7 @@ public class BaixaCobrancaAsaasTeste
         public IConversationsRepository ConversationsRepository => throw new NotSupportedException();
         public IEmpresaRepository Empresa => _empresa ?? throw new NotSupportedException();
         public IUsuarioRepository Usuario => throw new NotSupportedException();
-        public IContatoRepository Contato => throw new NotSupportedException();
+        public IContatoRepository Contato => _contato ?? throw new NotSupportedException();
         public IPerfilRepository Perfil => throw new NotSupportedException();
         public IParametroRepository Parametro => throw new NotSupportedException();
         public INumeroRepository Numero => throw new NotSupportedException();

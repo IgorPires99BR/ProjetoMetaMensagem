@@ -123,7 +123,9 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                         CAST(NULL AS NVARCHAR(50)) AS Status,
                         CAST(NULL AS NVARCHAR(500)) AS Erro,
                         m.MidiaId,
-                        m.TipoMidia
+                        m.TipoMidia,
+                        CAST(NULL AS UNIQUEIDENTIFIER) AS TemplateId,
+                        CAST(NULL AS NVARCHAR(MAX)) AS PayloadEnvio
                     FROM MensagemRecebida m
                     {FiltroDaConversa}
                     UNION ALL
@@ -136,7 +138,9 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                         h.StatusEntrega AS Status,
                         h.MotivoFalha AS Erro,
                         h.MidiaId,
-                        h.TipoMidia
+                        h.TipoMidia,
+                        h.TemplateId,
+                        h.PayloadEnvio
                     FROM HistoricoDisparo h
                     WHERE h.EmpresaId = @EmpresaId AND h.ContatoId = @ContatoId
                 )

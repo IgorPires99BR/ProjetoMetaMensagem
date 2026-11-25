@@ -285,6 +285,7 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                         Conteudo = TemplateTextoHelper.MontarTextoEnviado(template?.Conteudo, envio.NomeTemplate, envio.ParametrosBodyDoDestinatario(indice)),
                         PayloadEnvio = resultado.JsonEnviado,
                         Origem = envio.Origem,
+                        UsuarioId = lote.UsuarioId,
                         MotivoFalha = resultado.Sucesso ? null : MotivoIncerto
                     };
                     await _unitOfWork.HistoricoDisparo.Incluir(historico);

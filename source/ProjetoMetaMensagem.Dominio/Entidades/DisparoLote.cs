@@ -28,6 +28,8 @@ namespace ProjetoMetaMensagem.Dominio.Entidades
         public string? ParametroHeaderMediaUrl { get; set; }
         public string? ParametrosButtonJson { get; set; }
         public DateTime DataCriacao { get; set; }
+        // Quem enfileirou: vai para o HistoricoDisparo de cada contato (relatorio de mensagens).
+        public Guid? UsuarioId { get; set; }
     }
 
     // Um contato do lote. Telefone2 nao vira outro item: a fatura e uma so por contato.

@@ -38,5 +38,9 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
         // Devolvem 0 se a cobranca nao existe no escopo ou ja esta na situacao pedida.
         Task<int> Inativar(Guid id, Guid? empresaIdSolicitante, DateTime agora);
         Task<int> Reativar(Guid id, Guid? empresaIdSolicitante);
+
+        // Ativas e em atraso (mesma regra do filtro VENCIDA da tela de cobrancas), para marcar os
+        // clientes devedores na tela de Contatos. empresaIdSolicitante nulo = todas as empresas.
+        Task<IEnumerable<CobrancaCliente>> ObterEmAtraso(Guid? empresaIdSolicitante, DateTime hoje);
     }
 }

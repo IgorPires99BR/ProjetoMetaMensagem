@@ -58,7 +58,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemMeta
                     Conteudo = command.textoMensagem,
                     WamidMeta = wamid,
                     DataEnvio = DateTime.Now,
-                    Origem = OrigemDisparo.ResolverOuPadrao(command.Origem)
+                    Origem = OrigemDisparo.ResolverOuPadrao(command.Origem),
+                    UsuarioId = command.UsuarioIdSolicitante
                 };
 
 

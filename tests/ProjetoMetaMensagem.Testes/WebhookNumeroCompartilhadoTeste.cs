@@ -128,6 +128,31 @@ public class WebhookNumeroCompartilhadoTeste
         Assert.Null(c.EmpresaDoFlow);
     }
 
+    // Contato importado sem nome aparecia no chat como "Contato 5511...": quem responde ganha o
+    // nome do perfil do WhatsApp, mas nome ja cadastrado nunca e trocado.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(Telefone)]
+    public async Task Contato_sem_nome_que_responde_ganha_o_nome_do_perfil_do_WhatsApp(string? nomeCadastrado)
+    {
+        var c = new Cenario { UltimoTemplate = Sebrecon, NomeCadastrado = nomeCadastrado };
+
+        await c.Receber(nomePerfil: "Maria Souza");
+
+        Assert.Equal("Maria Souza", c.NomeGravado);
+        Assert.NotNull(c.MensagemSalva);
+    }
+
+    [Fact]
+    public async Task Contato_com_nome_cadastrado_mantem_o_nome()
+    {
+        var c = new Cenario { UltimoTemplate = Sebrecon, NomeCadastrado = "Dona Maria (financeiro)" };
+
+        await c.Receber(nomePerfil: "Maria Souza");
+
+        Assert.Null(c.NomeGravado);
+    }
+
     [Fact]
     public async Task Status_de_entrega_vai_para_a_empresa_que_enviou()
     {
@@ -166,6 +191,8 @@ public class WebhookNumeroCompartilhadoTeste
         public Guid? NumeroDoFlow { get; private set; }
         public Guid? EmpresaDoContatoBuscado { get; private set; }
         public int ConsultasDeUltimoTemplate { get; private set; }
+        public string? NomeCadastrado { get; set; }
+        public string? NomeGravado { get; private set; }
 
         private readonly RecebeMensagemWebhookHandler _handler;
 
@@ -198,8 +225,9 @@ public class WebhookNumeroCompartilhadoTeste
                     ["ObterPorTelefone"] = a =>
                     {
                         EmpresaDoContatoBuscado = (Guid)a[0]!;
-                        return Task.FromResult<Contato?>(new Contato { Id = Guid.NewGuid(), EmpresaId = (Guid)a[0]! });
-                    }
+                        return Task.FromResult<Contato?>(new Contato { Id = Guid.NewGuid(), EmpresaId = (Guid)a[0]!, Telefone = Telefone, NomeContato = NomeCadastrado });
+                    },
+                    ["PreencherNomeSeVazio"] = a => { NomeGravado = (string)a[1]!; return Task.FromResult(1); }
                 }),
                 ["get_MensagemRecebida"] = _ => Falso<IMensagemRecebidaRepository>.Criar(new()
                 {
@@ -222,9 +250,10 @@ public class WebhookNumeroCompartilhadoTeste
             _handler = new RecebeMensagemWebhookHandler(uow, flow, webhooks, NullLogger<RecebeMensagemWebhookHandler>.Instance);
         }
 
-        public Task Receber(string? contexto = null) => _handler.Handle(Comando(new WebhookValueCommand
+        public Task Receber(string? contexto = null, string? nomePerfil = null) => _handler.Handle(Comando(new WebhookValueCommand
         {
             Metadata = new WebhookMetadataCommand { PhoneNumberId = "PHONE", DisplayPhoneNumber = "551140000000" },
+            Contacts = nomePerfil == null ? new() : new() { new WebhookContactCommand { Profile = new WebhookProfileCommand { Name = nomePerfil } } },
             Messages = new()
             {
                 new WebhookMessageCommand

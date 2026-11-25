@@ -20,9 +20,9 @@ namespace ProjetoMetaMensagem.Data.Repositorios
         {
             await _session.Connection.ExecuteAsync(@"
                 INSERT INTO DisparoLote (Id, EmpresaId, TemplateId, ChaveIdempotencia, VariaveisJson,
-                                         ParametroHeaderMediaUrl, ParametrosButtonJson, DataCriacao)
+                                         ParametroHeaderMediaUrl, ParametrosButtonJson, DataCriacao, UsuarioId)
                 VALUES (@Id, @EmpresaId, @TemplateId, @ChaveIdempotencia, @VariaveisJson,
-                        @ParametroHeaderMediaUrl, @ParametrosButtonJson, @DataCriacao)",
+                        @ParametroHeaderMediaUrl, @ParametrosButtonJson, @DataCriacao, @UsuarioId)",
                 lote, transaction: _session.Transaction);
 
             await _session.Connection.ExecuteAsync(@"

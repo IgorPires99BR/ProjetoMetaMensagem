@@ -117,7 +117,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemTemplateMe
                         templateEnviado?.Conteudo,
                         command.NomeTemplate,
                         command.ParametrosBody),
-                    Origem = command.Origem
+                    Origem = command.Origem,
+                    UsuarioId = command.UsuarioIdSolicitante
                 };
 
                 await _unitOfWork.HistoricoDisparo.Incluir(historico);

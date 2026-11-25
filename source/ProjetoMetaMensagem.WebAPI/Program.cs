@@ -476,7 +476,7 @@ catch (Exception ex)
 }
 
 // Rede de seguranca dos webhooks de pagamento: confere as cobrancas Pix pendentes (de qualquer
-// provedor) e cancela no provedor as que passaram da validade (ver BaixaCobrancaPix).
+// provedor) e troca o Pix vencido por um com os juros do dia (ver BaixaCobrancaPix).
 try
 {
     // Jobs anteriores: chamam o mesmo metodo e rodariam em dobro.

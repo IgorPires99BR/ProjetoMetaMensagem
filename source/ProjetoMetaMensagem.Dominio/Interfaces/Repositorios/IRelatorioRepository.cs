@@ -18,6 +18,9 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
         // Erro que a Meta devolve no webhook quando a entrega falha depois de aceita, ou o aviso
         // de envio incerto da fila. Sem isso o relatorio so dizia "falhou", sem o porque.
         public string? MotivoFalha { get; set; }
+        // Nome de quem enviou pelo Disparador ou pelo Chat manual; "SISTEMA" nos envios
+        // automaticos (agendamento, flow, gatilho). Nulo na mensagem recebida.
+        public string? Usuario { get; set; }
     }
 
     public class GastoEmpresaMesDto

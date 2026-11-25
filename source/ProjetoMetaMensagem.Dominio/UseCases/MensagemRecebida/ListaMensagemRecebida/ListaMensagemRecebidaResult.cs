@@ -51,5 +51,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaMensagemRec
         /// Tipo da mídia (image/audio/document). Nulo para mensagens de texto.
         /// </summary>
         public string? TipoMidia { get; set; }
+
+        /// <summary>
+        /// Cabeçalho, rodapé e botões quando a mensagem é um template. Nulo para texto livre e recebidas.
+        /// </summary>
+        public Helpers.MensagemFormatter.TemplateChatDto? Template { get; set; }
     }
 }

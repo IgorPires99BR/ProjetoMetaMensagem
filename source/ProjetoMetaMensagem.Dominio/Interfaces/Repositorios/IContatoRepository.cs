@@ -29,6 +29,8 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
         // Escopado por empresa pelo mesmo motivo do ObterPorTelefone -- Contato so tem o vinculo
         // com a empresa via Usuario.
         Task<IEnumerable<Contato>> ObterPorIds(Guid empresaId, IEnumerable<Guid> ids);
+        // Grava o nome so se o contato estiver sem (vazio ou igual ao telefone). Devolve as linhas alteradas.
+        Task<int> PreencherNomeSeVazio(Guid id, string nome);
     }
 
     public enum ResultadoExclusaoContato

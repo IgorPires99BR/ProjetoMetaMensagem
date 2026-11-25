@@ -16,5 +16,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMidiaMeta
         // Rota compartilhada entre a tela Disparador e o Chat manual -- vem do form-data da
         // requisicao e e validada/normalizada em OrigemDisparo.ResolverOuPadrao antes de gravar.
         public string? Origem { get; set; }
+
+        // Do token, preenchido pelo controller: aparece no relatorio de mensagens. Nulo nos envios automaticos.
+        public Guid? UsuarioIdSolicitante { get; set; }
     }
 }

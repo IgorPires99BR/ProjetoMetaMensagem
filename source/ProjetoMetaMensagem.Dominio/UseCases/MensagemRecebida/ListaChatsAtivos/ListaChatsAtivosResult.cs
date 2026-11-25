@@ -16,6 +16,9 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaChatsAtivos
     {
         public Guid ContatoId { get; set; }
         public string NomeContato { get; set; }
+        // Empresa cliente do contato (Contato.NomeCliente), quando difere do nome da pessoa.
+        // A tela mostra abaixo do nome e permite buscar por ele.
+        public string? NomeCliente { get; set; }
         public string Telefone { get; set; }
         public string UltimaMensagem { get; set; }
         public DateTime DataUltimaMensagem { get; set; }

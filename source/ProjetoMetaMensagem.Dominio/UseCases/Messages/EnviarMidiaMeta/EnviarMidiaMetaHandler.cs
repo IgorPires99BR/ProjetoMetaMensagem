@@ -56,7 +56,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMidiaMeta
                     TipoMidia = command.TipoMidia,
                     MidiaId = mediaId,
                     DataEnvio = DateTime.Now,
-                    Origem = OrigemDisparo.ResolverOuPadrao(command.Origem)
+                    Origem = OrigemDisparo.ResolverOuPadrao(command.Origem),
+                    UsuarioId = command.UsuarioIdSolicitante
                 };
 
                 await _unitOfWork.HistoricoDisparo.Incluir(historico);

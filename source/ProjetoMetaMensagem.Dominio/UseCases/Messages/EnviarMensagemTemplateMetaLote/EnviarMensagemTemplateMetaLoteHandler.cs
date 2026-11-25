@@ -152,7 +152,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemTemplateMe
                                 command.NomeTemplate,
                                 command.ParametrosBodyDoDestinatario(i)),
                             PayloadEnvio = respostaMeta.JsonEnviado,
-                            Origem = command.Origem
+                            Origem = command.Origem,
+                            UsuarioId = command.UsuarioIdSolicitante
                         };
 
                         await _unitOfWork.HistoricoDisparo.Incluir(historico);

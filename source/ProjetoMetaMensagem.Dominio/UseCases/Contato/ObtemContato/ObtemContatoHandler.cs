@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using ProjetoMetaMensagem.Dominio.Help.Error;
+using ProjetoMetaMensagem.Dominio.Servicos;
 
 namespace ProjetoMetaMensagem.Dominio.UseCases.Contato.ObtemContato
 {
@@ -62,6 +63,14 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Contato.ObtemContato
 
                 var origensPorEmpresaETelefone = AgruparOrigemMaisAntigaPorEmpresaETelefone(origens);
 
+                // Inativo nao cobra mais nada: so a lista dos ativos marca quem esta devendo.
+                var hoje = HorarioBrasilia.Agora();
+                var atrasoPorContato = command.ApenasInativos
+                    ? new Dictionary<Guid, List<Entidades.CobrancaCliente>>()
+                    : (await _unitOfWork.CobrancaCliente.ObterEmAtraso(command.EmpresaIdSolicitante, hoje))
+                        .GroupBy(c => c.ContatoId)
+                        .ToDictionary(g => g.Key, g => g.ToList());
+
                 foreach (var contato in contatos)
                 {
                     var empresaId = EmpresaDoContato(contato);
@@ -71,7 +80,17 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Contato.ObtemContato
                         origensPorEmpresaETelefone.TryGetValue((empresaId.Value, contato.Telefone), out origem);
                     }
 
-                    listaContato.Add(new ObtemContatoResult(contato, origem));
+                    var resultado = new ObtemContatoResult(contato, origem);
+                    if (atrasoPorContato.TryGetValue(contato.Id, out var emAtraso))
+                    {
+                        resultado.CobrancasEmAtraso = emAtraso.Count;
+                        // Valor de hoje, com multa e juros: e o que o cliente paga se quitar agora.
+                        resultado.ValorEmAtraso = emAtraso.Sum(c => CalculoCobrancaPix.ValorAtualizado(
+                            c.Valor, contato.TaxaJuros, contato.TaxaJurosMensal, c.DataVencimento, hoje));
+                        resultado.VencimentoMaisAntigoEmAtraso = emAtraso.Min(c => c.DataVencimento);
+                    }
+
+                    listaContato.Add(resultado);
                 }
 
                 response.AddValue(listaContato);

@@ -17,7 +17,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemMeta
         public Guid ContatoId { get; set; }
 
         // Preenchido pelo controller a partir do JWT (nunca do corpo). Usado para marcar a
-        // conversa como assumida manualmente quando ha um flow ativo tocando pra esse contato.
+        // conversa como assumida manualmente quando ha um flow ativo tocando pra esse contato,
+        // e para mostrar quem enviou no relatorio de mensagens.
         public Guid? UsuarioIdSolicitante { get; set; }
 
         // Rota compartilhada entre a tela Disparador e o Chat manual -- vem do corpo da

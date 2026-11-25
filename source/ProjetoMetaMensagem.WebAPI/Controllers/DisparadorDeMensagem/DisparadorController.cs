@@ -75,6 +75,7 @@ namespace ProjetoMetaMensagem.Controllers.DisparadorDeMensagem
             {
                 // Rota exclusiva da tela Disparador -- nunca confiar em Origem vindo do corpo.
                 command.Origem = OrigemDisparo.DisparadorDeMensagem;
+                command.UsuarioIdSolicitante = this.UsuarioIdDoEscopo();
 
                 var resultado = await _mediator.Send(command);
 
@@ -96,6 +97,7 @@ namespace ProjetoMetaMensagem.Controllers.DisparadorDeMensagem
             {
                 // Rota exclusiva da tela Disparador -- nunca confiar em Origem vindo do corpo.
                 command.Origem = OrigemDisparo.DisparadorDeMensagem;
+                command.UsuarioIdSolicitante = this.UsuarioIdDoEscopo();
 
                 var resultado = await _mediator.Send(command);
 
@@ -117,6 +119,7 @@ namespace ProjetoMetaMensagem.Controllers.DisparadorDeMensagem
             try
             {
                 command.EmpresaIdSolicitante = this.EmpresaDoEscopo();
+                command.UsuarioIdSolicitante = this.UsuarioIdDoEscopo();
 
                 var resultado = await _mediator.Send(command);
                 return this.ValidateResponse(StatusCodes.Status202Accepted, resultado);
@@ -222,7 +225,8 @@ namespace ProjetoMetaMensagem.Controllers.DisparadorDeMensagem
                     Arquivo = bytes,
                     MimeType = string.IsNullOrEmpty(arquivo.ContentType) ? "application/octet-stream" : arquivo.ContentType,
                     TipoMidia = tipoMidia,
-                    Origem = OrigemDisparo.ResolverOuPadrao(origem)
+                    Origem = OrigemDisparo.ResolverOuPadrao(origem),
+                    UsuarioIdSolicitante = this.UsuarioIdDoEscopo()
                 };
 
                 var resultado = await _mediator.Send(command);

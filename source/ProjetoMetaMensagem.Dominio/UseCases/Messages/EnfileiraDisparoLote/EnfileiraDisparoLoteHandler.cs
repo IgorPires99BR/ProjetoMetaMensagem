@@ -64,7 +64,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
                     VariaveisJson = JsonConvert.SerializeObject(command.Variaveis ?? new()),
                     ParametroHeaderMediaUrl = string.IsNullOrWhiteSpace(command.ParametroHeaderMediaUrl) ? null : command.ParametroHeaderMediaUrl,
                     ParametrosButtonJson = JsonConvert.SerializeObject(command.ParametrosButton ?? new()),
-                    DataCriacao = HorarioBrasilia.Agora()
+                    DataCriacao = HorarioBrasilia.Agora(),
+                    UsuarioId = command.UsuarioIdSolicitante
                 };
 
                 var itens = command.ContatosIds.Distinct()

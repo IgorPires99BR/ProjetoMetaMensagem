@@ -63,6 +63,15 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Cobranca
                 corpo = $@"<p class=""ok"">Pagamento confirmado{(pagoEm == "" ? "" : " em " + pagoEm)}.</p>
 <p class=""linha""><span>Valor</span><strong>R$ {valor}</strong></p>";
             }
+            else if (StatusCobrancaCliente.EmAberto(cobranca.Status) && cobranca.Ativo
+                     && cobranca.PixExpiraEm.HasValue && cobranca.PixExpiraEm.Value < HorarioBrasilia.Agora()
+                     && cobranca.PixExpiraEm.Value > HorarioBrasilia.Agora().AddHours(-2))
+            {
+                // Vencida continua pagavel: a consulta periodica troca este Pix por um com os juros
+                // do dia, no mesmo link, minutos depois da validade (BaixaCobrancaPix). Passadas 2h
+                // sem troca (contato inativado, Pix desligado na empresa), cai no aviso abaixo.
+                corpo = @"<p class=""aviso"">Estamos atualizando o valor desta cobrança com os juros do dia. Tente novamente em alguns minutos.</p>";
+            }
             else if (!StatusCobrancaCliente.EmAberto(cobranca.Status) || (cobranca.PixExpiraEm.HasValue && cobranca.PixExpiraEm.Value < HorarioBrasilia.Agora()))
             {
                 corpo = $@"<p class=""aviso"">Este Pix não está mais disponível para pagamento. Fale com {(nomeEmpresa == "" ? "quem enviou a cobrança" : nomeEmpresa)} para receber um novo.</p>";

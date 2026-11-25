@@ -14,6 +14,9 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
         // Vindo do token: quem nao e admin da plataforma so dispara pela propria empresa.
         public Guid? EmpresaIdSolicitante { get; set; }
 
+        // Do token, preenchido pelo controller: aparece no relatorio de mensagens. Nulo nos envios automaticos.
+        public Guid? UsuarioIdSolicitante { get; set; }
+
         public Guid TemplateId { get; set; }
         public List<Guid> ContatosIds { get; set; } = new();
         public List<Entidades.AgendamentoVariavelDto> Variaveis { get; set; } = new();

@@ -13,5 +13,8 @@ namespace ProjetoMetaMensagem.Dominio.Entidades
         public string? Erro { get; set; }
         public string? MidiaId { get; set; }
         public string? TipoMidia { get; set; }
+        // So nos envios (HistoricoDisparo): o chat monta cabecalho, rodape e botoes do template.
+        public Guid? TemplateId { get; set; }
+        public string? PayloadEnvio { get; set; }
     }
 }

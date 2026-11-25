@@ -48,6 +48,20 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 transaction: _session.Transaction);
         }
 
+        // hoje vem do horario de Brasilia: GETDATE() no Render e UTC, e de madrugada viraria o dia antes.
+        public async Task<IEnumerable<CobrancaCliente>> ObterEmAtraso(Guid? empresaIdSolicitante, DateTime hoje)
+        {
+            var sql = $@"
+                SELECT * FROM CobrancaCliente
+                WHERE Ativo = 1
+                {RecorteDaEmpresa}
+                AND (Status = 'VENCIDA' OR (Status = 'PENDENTE' AND DataVencimento < CAST(@Hoje AS DATE)))";
+
+            return await _session.Connection.QueryAsync<CobrancaCliente>(sql,
+                new { EmpresaIdSolicitante = empresaIdSolicitante, Hoje = hoje.Date },
+                transaction: _session.Transaction);
+        }
+
         // status = "VENCIDA" pega as gravadas assim (recorrencia enviada) e as pendentes com
         // vencimento no passado, que continuam sem job nenhum transicionando o Status.
         public async Task<IEnumerable<CobrancaCliente>> ObterPorEmpresa(Guid? empresaIdSolicitante, string? status,
@@ -104,14 +118,15 @@ namespace ProjetoMetaMensagem.Data.Repositorios
 
         // Em aberto cujo Pix ainda pode ser pago (ou acabou de expirar: o pagamento feito no
         // ultimo minuto pode ser liquidado depois da expiracao). Inativa tambem entra: o dinheiro
-        // que cair na janela precisa dar baixa.
+        // que cair na janela precisa dar baixa. Ativa entra sempre, por mais antigo que seja o Pix:
+        // e a consulta periodica que o renova com os juros do dia (BaixaCobrancaPix).
         public async Task<IEnumerable<CobrancaCliente>> ObterPendentesComPix(DateTime expiradoDesde)
         {
             var sql = @"
                 SELECT * FROM CobrancaCliente
                 WHERE Status IN ('PENDENTE', 'VENCIDA')
                   AND Txid IS NOT NULL
-                  AND PixExpiraEm >= @ExpiradoDesde";
+                  AND (Ativo = 1 OR PixExpiraEm >= @ExpiradoDesde)";
 
             return await _session.Connection.QueryAsync<CobrancaCliente>(sql, new { ExpiradoDesde = expiradoDesde }, transaction: _session.Transaction);
         }
