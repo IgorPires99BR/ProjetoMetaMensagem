@@ -88,6 +88,10 @@ namespace ProjetoMetaMensagem.Servico.Cobranca
                 }
             };
 
+            // Aparece na pagina do ticket_url ("Abrir no Mercado Pago"): e onde o cliente ve de quem e a cobranca.
+            if (!string.IsNullOrWhiteSpace(cobranca.Descricao))
+                corpo["description"] = cobranca.Descricao.Length > 255 ? cobranca.Descricao[..255] : cobranca.Descricao;
+
             // Order na conta da empresa: o Mercado Pago tira a taxa dele do valor da empresa e
             // credita o marketplace_fee inteiro na conta da plataforma (dona do app do OAuth).
             if (emNomeDaEmpresa)

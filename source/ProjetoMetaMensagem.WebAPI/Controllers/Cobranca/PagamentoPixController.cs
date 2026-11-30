@@ -55,12 +55,14 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Cobranca
             var nomeEmpresa = WebUtility.HtmlEncode(empresa?.Nome ?? "");
             var valor = (cobranca.ValorCobrado ?? cobranca.Valor).ToString("N2", Brasil);
             var vencimento = cobranca.DataVencimento.ToString("dd/MM/yyyy", Brasil);
+            var linhaEmpresa = nomeEmpresa == "" ? "" : $@"<p class=""linha""><span>Cobrança de</span><strong>{nomeEmpresa}</strong></p>";
 
             string corpo;
             if (cobranca.Status == StatusCobrancaCliente.Paga)
             {
                 var pagoEm = cobranca.DataPagamento?.ToString("dd/MM/yyyy 'às' HH:mm", Brasil) ?? "";
                 corpo = $@"<p class=""ok"">Pagamento confirmado{(pagoEm == "" ? "" : " em " + pagoEm)}.</p>
+{linhaEmpresa}
 <p class=""linha""><span>Valor</span><strong>R$ {valor}</strong></p>";
             }
             else if (StatusCobrancaCliente.EmAberto(cobranca.Status) && cobranca.Ativo
@@ -81,7 +83,8 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Cobranca
                 var encargos = (cobranca.Multa ?? 0m) + (cobranca.Juros ?? 0m);
                 var copiaECola = WebUtility.HtmlEncode(cobranca.PixCopiaECola);
                 var validoAte = cobranca.PixExpiraEm?.ToString("dd/MM/yyyy 'às' HH:mm", Brasil);
-                corpo = $@"<p class=""linha""><span>Valor</span><strong>R$ {valor}</strong></p>
+                corpo = $@"{linhaEmpresa}
+<p class=""linha""><span>Valor</span><strong>R$ {valor}</strong></p>
 <p class=""linha""><span>Vencimento</span><strong>{vencimento}</strong></p>
 {(encargos > 0 ? $@"<p class=""nota"">Inclui R$ {encargos.ToString("N2", Brasil)} de multa e juros por atraso.</p>" : "")}
 {NotaDeQuemRecebe(cobranca.RecebidaNaPlataforma, nomeEmpresa)}

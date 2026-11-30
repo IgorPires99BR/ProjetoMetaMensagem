@@ -263,7 +263,7 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         }
 
         private record ContextoDaEmpresa(IProvedorCobranca Provedor, DestinoRecebimento Destino, string? TokenConta,
-                                         DadosBancariosEmpresa Dados, PagadorPix? PagadorExterno);
+                                         DadosBancariosEmpresa Dados, PagadorPix? PagadorExterno, string? NomeEmpresa);
 
         private async Task<ContextoDaEmpresa> ObterContextoAsync(Guid empresaId, DadosBancariosEmpresa dados, DateTime agora)
         {
@@ -276,20 +276,19 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             // Conta Asaas propria da empresa: o GET /accounts da plataforma nao a enxerga, entao o
             // cliente padrao sai do cadastro da empresa. Na conta da plataforma tambem: pode nem
             // existir subconta para consultar.
+            var empresa = await _unitOfWork.Empresa.ObterPorId(empresaId);
             PagadorPix? pagadorExterno = null;
-            if (provedor.ExigeCpfCnpjDoPagador && (dados.CarteiraExterna || destino.NaPlataforma))
-            {
-                var empresa = await _unitOfWork.Empresa.ObterPorId(empresaId);
-                if (empresa != null && DocumentoHelper.CpfCnpjValido(empresa.Cnpj))
-                    pagadorExterno = new PagadorPix($"Clientes {empresa.Nome}", DocumentoHelper.SoDigitos(empresa.Cnpj)!, null);
-            }
+            if (provedor.ExigeCpfCnpjDoPagador && (dados.CarteiraExterna || destino.NaPlataforma)
+                && empresa != null && DocumentoHelper.CpfCnpjValido(empresa.Cnpj))
+                pagadorExterno = new PagadorPix($"Clientes {empresa.Nome}", DocumentoHelper.SoDigitos(empresa.Cnpj)!, null);
 
-            return new ContextoDaEmpresa(provedor, destino, tokenConta, dados, pagadorExterno);
+            var nomeEmpresa = string.IsNullOrWhiteSpace(empresa?.Nome) ? null : empresa!.Nome.Trim();
+            return new ContextoDaEmpresa(provedor, destino, tokenConta, dados, pagadorExterno, nomeEmpresa);
         }
 
         private async Task GerarPix(ContextoDaEmpresa contexto, CobrancaPreparada preparada, Contato contato, DateTime agora)
         {
-            var (provedor, destino, tokenConta, dados, pagadorExterno) = contexto;
+            var (provedor, destino, tokenConta, dados, pagadorExterno, nomeEmpresa) = contexto;
             var cobranca = preparada.Cobranca;
             var faltando = FaltaDadoDeCobranca(contato);
             if (faltando != null)
@@ -327,7 +326,9 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             if (expiraEm < agora.AddHours(1)) expiraEm = agora.AddHours(1);
 
             var nome = string.IsNullOrWhiteSpace(contato.NomeCliente) ? contato.NomeContato : contato.NomeCliente;
-            var descricao = $"Fatura{(string.IsNullOrWhiteSpace(nome) ? "" : " de " + nome)} - venc. {cobranca.DataVencimento.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}";
+            // Empresa na frente: na conta da plataforma o recebedor que o banco mostra e a Contact
+            // Solution, e so a descricao diz ao cliente de quem e a cobranca.
+            var descricao = $"{(nomeEmpresa == null ? "" : nomeEmpresa + " - ")}Fatura{(string.IsNullOrWhiteSpace(nome) ? "" : " de " + nome)} - venc. {cobranca.DataVencimento.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}";
             try
             {
                 // Contato sem documento (a Sebrecon nao tem o dos clientes) vai para o cliente
