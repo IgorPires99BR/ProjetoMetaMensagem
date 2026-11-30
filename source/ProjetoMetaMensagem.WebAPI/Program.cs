@@ -245,15 +245,22 @@ builder.Services.AddHttpClient<IGeminiService, GeminiService>();
 // (mesmo padrao do WebhookDispatcherService.cs), nao recebe HttpClient tipado no construtor.
 builder.Services.AddScoped<IWebhookDispatcherService, ProjetoMetaMensagem.Servico.Webhook.WebhookDispatcherService>();
 
+// Workers:Habilitados=false para rodar local apontando para o banco de producao: sem isso a
+// maquina local processa a fila/agendamentos reais junto com o Render e regrava os jobs
+// recorrentes do HangFire (que vivem nesse banco) com a config e o codigo locais.
+var workersHabilitados = builder.Configuration.GetValue<bool?>("Workers:Habilitados") ?? true;
+
 // Worker de disparo de campanhas agendadas. Estava implementado (CampanhaWorker.cs) mas nunca
 // registrado aqui -- campanhas criadas via /api/campanha/incluir ficavam presas em "AGENDADA"
 // para sempre, sem nenhum processo rodando pra efetivamente enviar as mensagens.
-builder.Services.AddHostedService<CampanhaWorker>();
+if (workersHabilitados)
+    builder.Services.AddHostedService<CampanhaWorker>();
 
 // Fila do disparo em massa da tela de Disparos (BD/62).
 builder.Services.AddScoped<IDisparoLoteRepository, ProjetoMetaMensagem.Data.Repositorios.DisparoLoteRepository>();
 builder.Services.AddScoped<ProjetoMetaMensagem.Dominio.Servicos.IProcessadorDisparoLote, ProjetoMetaMensagem.Dominio.Servicos.ProcessadorDisparoLote>();
-builder.Services.AddHostedService<ProjetoMetaMensagem.Servico.DisparoLote.DisparoLoteWorker>();
+if (workersHabilitados)
+    builder.Services.AddHostedService<ProjetoMetaMensagem.Servico.DisparoLote.DisparoLoteWorker>();
 
 // HangFire: cada Agendamento tem o proprio job recorrente, com o cron da recorrencia escolhida
 // (ver AgendamentoTarefaAgendador e a sincronizacao mais abaixo, depois de app.Build()). Mesma
@@ -264,7 +271,9 @@ var connectionStringHangfire = builder.Configuration.GetConnectionString("Contac
 var connectionStringHangfire = builder.Configuration.GetConnectionString("ContactProdDB");
 #endif
 builder.Services.AddHangfire(config => config.UseSqlServerStorage(connectionStringHangfire));
-builder.Services.AddHangfireServer();
+// Sem servidor o storage continua ativo: Enqueue ainda grava o job, que o servidor do Render executa.
+if (workersHabilitados)
+    builder.Services.AddHangfireServer();
 // Hangfire.AspNetCore cria um IServiceScope proprio por execucao (dispensa
 // IServiceScopeFactory manual); a tarefa so precisa estar registrada no container.
 builder.Services.AddScoped<IAgendamentoMensagemTarefa, AgendamentoMensagemTarefa>();
@@ -459,44 +468,54 @@ app.UseHangfireDashboard("/jobs", new DashboardOptions
 // id e quebraria se continuasse no storage. Re-registrar os ativos na subida cobre agendamentos
 // criados antes dos jobs por agendamento e qualquer job perdido entre o banco e o HangFire.
 // Falha aqui so loga: a API tem que subir mesmo com o banco instavel.
-RecurringJob.RemoveIfExists("agendamento-scan");
-try
+if (!workersHabilitados)
 {
-    using var escopo = app.Services.CreateScope();
-    var unitOfWork = escopo.ServiceProvider.GetRequiredService<IUnitOfWork>();
-    var agendador = escopo.ServiceProvider.GetRequiredService<IAgendamentoTarefaAgendador>();
-    var ativos = (await unitOfWork.Agendamento.ObterAtivos()).ToList();
-    foreach (var agendamento in ativos)
-        agendador.Registrar(agendamento);
-    app.Logger.LogInformation("Jobs de agendamento sincronizados no HangFire: {Total} ativo(s).", ativos.Count);
+    app.Logger.LogWarning("Workers:Habilitados=false: workers, servidor HangFire e registro de jobs recorrentes desligados nesta instancia.");
 }
-catch (Exception ex)
+else
 {
-    app.Logger.LogError(ex, "Falha ao sincronizar os jobs de agendamento no HangFire.");
+    RecurringJob.RemoveIfExists("agendamento-scan");
+    try
+    {
+        using var escopo = app.Services.CreateScope();
+        var unitOfWork = escopo.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var agendador = escopo.ServiceProvider.GetRequiredService<IAgendamentoTarefaAgendador>();
+        var ativos = (await unitOfWork.Agendamento.ObterAtivos()).ToList();
+        foreach (var agendamento in ativos)
+            agendador.Registrar(agendamento);
+        app.Logger.LogInformation("Jobs de agendamento sincronizados no HangFire: {Total} ativo(s).", ativos.Count);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Falha ao sincronizar os jobs de agendamento no HangFire.");
+    }
 }
 
 // Rede de seguranca dos webhooks de pagamento: confere as cobrancas Pix pendentes (de qualquer
 // provedor) e troca o Pix vencido por um com os juros do dia (ver BaixaCobrancaPix).
 try
 {
-    // Jobs anteriores: chamam o mesmo metodo e rodariam em dobro.
-    RecurringJob.RemoveIfExists("baixa-pix-itau");
-    RecurringJob.RemoveIfExists("baixa-pix-transfeera");
-    RecurringJob.RemoveIfExists("baixa-pix-asaas");
+    if (workersHabilitados)
+    {
+        // Jobs anteriores: chamam o mesmo metodo e rodariam em dobro.
+        RecurringJob.RemoveIfExists("baixa-pix-itau");
+        RecurringJob.RemoveIfExists("baixa-pix-transfeera");
+        RecurringJob.RemoveIfExists("baixa-pix-asaas");
 
-    var intervaloPix = Math.Clamp(
-        app.Configuration.GetValue<int?>("Asaas:IntervaloConsultaMinutos") ?? 10, 1, 59);
-    RecurringJob.AddOrUpdate<ProjetoMetaMensagem.Dominio.Servicos.IBaixaCobrancaPix>(
-        "baixa-pix",
-        servico => servico.ConsultarPendentesAsync(),
-        $"*/{intervaloPix} * * * *");
+        var intervaloPix = Math.Clamp(
+            app.Configuration.GetValue<int?>("Asaas:IntervaloConsultaMinutos") ?? 10, 1, 59);
+        RecurringJob.AddOrUpdate<ProjetoMetaMensagem.Dominio.Servicos.IBaixaCobrancaPix>(
+            "baixa-pix",
+            servico => servico.ConsultarPendentesAsync(),
+            $"*/{intervaloPix} * * * *");
 
-    // Autorizacao das contas Mercado Pago das empresas: renova antes dos 180 dias, 1x por dia
-    // (11:00 UTC, fora do horario dos disparos de gatilho).
-    RecurringJob.AddOrUpdate<ProjetoMetaMensagem.Dominio.Servicos.IRenovacaoContasMercadoPago>(
-        "renova-contas-mercadopago",
-        servico => servico.RenovarVencendoAsync(),
-        "0 11 * * *");
+        // Autorizacao das contas Mercado Pago das empresas: renova antes dos 180 dias, 1x por dia
+        // (11:00 UTC, fora do horario dos disparos de gatilho).
+        RecurringJob.AddOrUpdate<ProjetoMetaMensagem.Dominio.Servicos.IRenovacaoContasMercadoPago>(
+            "renova-contas-mercadopago",
+            servico => servico.RenovarVencendoAsync(),
+            "0 11 * * *");
+    }
 
     // Qual provedor gera os Pix novos e se ele esta pronto, logo no boot.
     var provedores = app.Services.GetRequiredService<IProvedoresCobranca>();
@@ -540,16 +559,19 @@ catch (Exception ex)
 
 // Gatilho "atraso de pagamento" dos templates: uma passada por dia, 12:00 UTC (9h de Brasilia),
 // pra o aviso nao chegar de madrugada.
-try
+if (workersHabilitados)
 {
-    RecurringJob.AddOrUpdate<ProjetoMetaMensagem.Dominio.Servicos.IDisparoPorGatilho>(
-        "gatilho-atraso-pagamento",
-        servico => servico.ProcessarAtrasosAsync(),
-        "0 12 * * *");
-}
-catch (Exception ex)
-{
-    app.Logger.LogError(ex, "Falha ao registrar o job de gatilho de atraso de pagamento no HangFire.");
+    try
+    {
+        RecurringJob.AddOrUpdate<ProjetoMetaMensagem.Dominio.Servicos.IDisparoPorGatilho>(
+            "gatilho-atraso-pagamento",
+            servico => servico.ProcessarAtrasosAsync(),
+            "0 12 * * *");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Falha ao registrar o job de gatilho de atraso de pagamento no HangFire.");
+    }
 }
 
 app.MapControllers();
