@@ -54,6 +54,7 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Health
             var itens = new[]
             {
                 new { chave = "ApiWhatsappConnectionConfiguration:AppSecret", configurado = Existe("ApiWhatsappConnectionConfiguration:AppSecret"), usadoPara = "Validar a assinatura do webhook da Meta. Sem isto, nenhuma mensagem recebida entra." },
+                new { chave = "ApiWhatsappConnectionConfiguration:AppId", configurado = Existe("ApiWhatsappConnectionConfiguration:AppId"), usadoPara = "Trocar o codigo do \"Conectar ao WhatsApp\" (Embedded Signup) pelo token. Sem isto nenhuma empresa conecta o proprio numero." },
                 new { chave = "ApiWhatsappConnectionConfiguration:AccessToken", configurado = Existe("ApiWhatsappConnectionConfiguration:AccessToken"), usadoPara = "Fallback de envio quando a empresa nao tem token proprio." },
                 new { chave = "ApiWhatsappConnectionConfiguration:BaseUrl", configurado = Existe("ApiWhatsappConnectionConfiguration:BaseUrl"), usadoPara = "Endereco da Graph API da Meta." },
                 new { chave = "JwtSettings:SecretKey", configurado = Existe("JwtSettings:SecretKey"), usadoPara = "Assinar o token de login. Sem isto a API nem sobe." },
