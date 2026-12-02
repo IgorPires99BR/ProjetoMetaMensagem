@@ -4,10 +4,11 @@ using System;
 
 namespace ProjetoMetaMensagem.Dominio.UseCases.Empresa.ConectaContaMeta
 {
-    // Provisiona a propria conta Meta de um cliente novo (Embedded Signup a nivel de Empresa,
+    // Provisiona a propria conta Meta de uma empresa (Embedded Signup a nivel de Empresa,
     // nao de Numero -- ver IniciaEmbeddedSignupCommand pro fluxo que so conecta mais um numero
-    // numa empresa que ja tem WabaId/PhoneNumberId/MetaAccessToken proprios). So a conta de
-    // plataforma pode rodar isto: e quem cadastra cliente novo.
+    // numa empresa que ja tem WabaId/PhoneNumberId/MetaAccessToken proprios). Roda pela conta
+    // de plataforma ou pelo admin da propria empresa: quem pagou o plano conecta o numero dele
+    // sem depender da equipe. O EmpresaAccessFilter prende o admin do cliente a propria EmpresaId.
     public class ConectaContaMetaCommand : IRequest<Response<ConectaContaMetaResult>>
     {
         public Guid EmpresaId { get; set; }
@@ -18,6 +19,9 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Empresa.ConectaContaMeta
         public string? PhoneNumberId { get; set; }
         public string? WabaId { get; set; }
 
-        public bool SolicitanteEhAdminDaPlataforma { get; set; }
+        // PIN de verificacao em duas etapas, usado no POST /register do numero.
+        public string? Pin { get; set; }
+
+        public bool SolicitantePodeConectar { get; set; }
     }
 }

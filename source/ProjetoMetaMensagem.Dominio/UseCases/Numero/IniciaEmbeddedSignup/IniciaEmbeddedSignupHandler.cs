@@ -5,6 +5,7 @@ using ProjetoMetaMensagem.Dominio.Help.Error;
 using ProjetoMetaMensagem.Dominio.Interfaces;
 using ProjetoMetaMensagem.Dominio.Interfaces.Mediator;
 using ProjetoMetaMensagem.Dominio.Interfaces.Servicos;
+using ProjetoMetaMensagem.Dominio.UseCases.Numero.Common;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -55,33 +56,29 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Numero.IniciaEmbeddedSignup
                     return response;
                 }
 
-                // Troca o "code" do Embedded Signup pelo token de sistema (short-lived)
-                var shortLivedToken = await _metaService.TrocarCodeEmbeddedSignupAsync(command.Code);
+                // O token que sai do "code" ja e o de usuario de sistema de integracao do negocio
+                // (o fluxo de Tech Provider da Meta usa ele direto). Nao passa pelo
+                // fb_exchange_token: aquilo e para token de usuario, e trocar podia devolver um
+                // token de 60 dias que nada renova -- o numero desconectava sozinho depois.
+                var systemUserToken = await _metaService.TrocarCodeEmbeddedSignupAsync(command.Code);
 
-                if (string.IsNullOrEmpty(shortLivedToken))
+                if (string.IsNullOrEmpty(systemUserToken))
                 {
                     response.AddErro("A Meta aceitou a requisição, mas não retornou um token de sistema válido.");
                     _unitOfWork.Rollback();
                     return response;
                 }
 
-                // Sem essa troca o token expira rapido (short-lived) e o numero "desconecta"
-                // sozinho pouco tempo depois do onboarding. Falha aqui nao deve travar o
-                // cadastro: cai pro token curto mesmo, e fica pendente de renovacao.
-                var systemUserToken = shortLivedToken;
-                DateTime? tokenExpiraEm = null;
-                try
-                {
-                    var longLived = await _metaService.TrocarTokenLongLivedAsync(shortLivedToken);
-                    systemUserToken = longLived.Token;
-                    tokenExpiraEm = longLived.ExpiraEm;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Falha ao trocar token do Embedded Signup por long-lived, mantendo o token curto. Empresa {IdEmpresa}", command.IdEmpresa);
-                }
-
                 var wabaId = command.WabaId ?? await _unitOfWork.Empresa.ObterWabaId(command.IdEmpresa);
+
+                var phoneNumberId = await EmbeddedSignupMeta.ResolverPhoneNumberIdAsync(
+                    _metaService, command.PhoneNumberId, command.WabaId, systemUserToken, _logger);
+                if (string.IsNullOrEmpty(phoneNumberId))
+                {
+                    _unitOfWork.Rollback();
+                    response.AddErro("Não foi possível identificar qual número foi conectado na Meta. Tente conectar novamente escolhendo um único número.");
+                    return response;
+                }
 
                 var novoNumero = new Entidades.Numero
                 {
@@ -92,10 +89,9 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Numero.IniciaEmbeddedSignup
                     // InstanciaId = phone_number_id da Meta. Sem gravar aqui, o numero fica sem
                     // identificador valido e AtivaCoexistenciaHandler falha logo na primeira
                     // tentativa ("O número ainda não possui um identificador válido na Meta").
-                    InstanciaId = command.PhoneNumberId,
+                    InstanciaId = phoneNumberId,
                     WabaId = wabaId,
                     SystemUserToken = systemUserToken,
-                    TokenExpiraEm = tokenExpiraEm,
                     TipoConexao = TipoConexaoNumero.ApiOficial,
                     StatusConexao = "Conectado",
                     StatusMeta = "PENDING",
@@ -116,11 +112,16 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Numero.IniciaEmbeddedSignup
                     _logger.LogWarning("Falha ao assinar o app no WABA {WabaId} apos Embedded Signup. Numero {NumeroId} ficara sem receber mensagens ate uma sincronizacao bem sucedida.", wabaId, novoNumero.Id);
                 }
 
+                var (registrado, erroRegistro) = await EmbeddedSignupMeta.RegistrarAsync(
+                    _metaService, phoneNumberId, systemUserToken, command.Pin!, _logger);
+
                 response.AddValue(new IniciaEmbeddedSignupResult
                 {
                     NumeroId = novoNumero.Id,
                     StatusConexao = novoNumero.StatusConexao,
-                    AppAssinado = appAssinado
+                    AppAssinado = appAssinado,
+                    NumeroRegistrado = registrado,
+                    ErroRegistro = erroRegistro
                 });
             }
             catch (Exception ex)

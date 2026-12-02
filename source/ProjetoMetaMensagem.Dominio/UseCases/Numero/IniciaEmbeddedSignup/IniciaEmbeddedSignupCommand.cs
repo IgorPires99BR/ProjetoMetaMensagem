@@ -19,5 +19,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Numero.IniciaEmbeddedSignup
         // ja que a troca de code por token (TrocarCodeEmbeddedSignupAsync) nao devolve isso.
         public string? PhoneNumberId { get; set; }
         public string? WabaId { get; set; }
+
+        // PIN de verificacao em duas etapas, usado no POST /register do numero.
+        public string? Pin { get; set; }
     }
 }

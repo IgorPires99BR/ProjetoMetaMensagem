@@ -343,9 +343,12 @@ builder.Services.AddScoped<INotificadorChat, ProjetoMetaMensagem.WebAPI.Hubs.Not
 builder.Services.AddScoped<INotificadorCobranca, ProjetoMetaMensagem.WebAPI.Hubs.NotificadorCobranca>();
 builder.Services.Configure<ProjetoMetaMensagem.Servico.Configuration.MetaConversoesConfiguration>(
     builder.Configuration.GetSection("MetaConversoesConfiguration"));
+// Mesma versao da Graph API do envio de mensagens: uma config so para trocar quando a Meta
+// expirar a versao (a v19.0 fixa aqui ja tinha expirado em 21/05/2026).
 builder.Services.AddHttpClient<IConversoesMetaService, ProjetoMetaMensagem.Servico.Meta.ConversoesMetaService>(client =>
 {
-    client.BaseAddress = new Uri("https://graph.facebook.com/v19.0/");
+    client.BaseAddress = new Uri(builder.Configuration["ApiWhatsappConnectionConfiguration:BaseUrl"]
+        ?? "https://graph.facebook.com/v25.0/");
 });
 builder.Services.AddSingleton<IConfiguracaoOfertasCakto, ProjetoMetaMensagem.Servico.Cobranca.ConfiguracaoOfertasCakto>();
 builder.Services.Configure<ProjetoMetaMensagem.Servico.Configuration.PlanosConfiguration>(

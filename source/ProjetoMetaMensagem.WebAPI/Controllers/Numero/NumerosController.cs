@@ -220,7 +220,8 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Numero
         }
     }
 
-    // Usado pela coexistência e pela aplicação do novo nome: as duas fazem o /register com PIN.
+    // Usado pela coexistência, pela aplicação do novo nome e pelo novo registro do número da
+    // empresa (EmpresasController.RegistrarNumero): todas fazem o /register com PIN.
     public class AtivaCoexistenciaRequestBody
     {
         public string? Pin { get; set; }

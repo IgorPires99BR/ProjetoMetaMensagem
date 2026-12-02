@@ -29,7 +29,7 @@ namespace ProjetoMetaMensagem.Servico.MetaService
             _httpClient = httpClient;
             _configuration = options.Value;
 
-            // Mantém a BaseUrl injetada (Ex: https://graph.facebook.com/v19.0/)
+            // Mantém a BaseUrl injetada (Ex: https://graph.facebook.com/v25.0/)
             _httpClient.BaseAddress = new Uri(_configuration.BaseUrl);
         }
 
@@ -172,7 +172,8 @@ namespace ProjetoMetaMensagem.Servico.MetaService
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    throw new Exception($"Erro ao trocar code do Embedded Signup: {responseContent}");
+                    // Code expirado (vale 5 minutos) ou ja usado: o texto da Meta vai para a tela.
+                    throw MetaApiException.DoCorpo(responseContent, "a autorização do WhatsApp");
                 }
 
                 var metaResponse = JsonConvert.DeserializeObject<TrocaCodeMetaResponse>(responseContent);
@@ -184,44 +185,13 @@ namespace ProjetoMetaMensagem.Servico.MetaService
 
                 return metaResponse.AccessToken;
             }
+            catch (MetaApiException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 throw new Exception($"Falha ao trocar code do Embedded Signup na Meta: {ex.Message}");
-            }
-        }
-
-        public async Task<(string Token, DateTime? ExpiraEm)> TrocarTokenLongLivedAsync(string shortLivedToken)
-        {
-            var endpoint = $"oauth/access_token?grant_type=fb_exchange_token&client_id={_configuration.AppId}&client_secret={_configuration.AppSecret}&fb_exchange_token={shortLivedToken}";
-
-            try
-            {
-                var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
-
-                var response = await _httpClient.SendAsync(request);
-                var responseContent = await response.Content.ReadAsStringAsync();
-
-                if (!response.IsSuccessStatusCode)
-                {
-                    throw new Exception($"Erro ao trocar token por long-lived: {responseContent}");
-                }
-
-                var metaResponse = JsonConvert.DeserializeObject<TrocaTokenLongLivedResponse>(responseContent);
-
-                if (metaResponse == null || string.IsNullOrEmpty(metaResponse.AccessToken))
-                {
-                    throw new Exception($"Resposta inesperada da Meta ao trocar token por long-lived: {responseContent}");
-                }
-
-                var expiraEm = metaResponse.ExpiresIn.HasValue
-                    ? DateTime.Now.AddSeconds(metaResponse.ExpiresIn.Value)
-                    : (DateTime?)null;
-
-                return (metaResponse.AccessToken, expiraEm);
-            }
-            catch (Exception ex)
-            {
-                throw new Exception($"Falha ao trocar token por long-lived na Meta: {ex.Message}");
             }
         }
 

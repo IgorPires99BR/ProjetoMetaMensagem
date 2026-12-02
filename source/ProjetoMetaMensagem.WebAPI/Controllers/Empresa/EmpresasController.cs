@@ -4,6 +4,8 @@ using ProjetoMetaMensagem.Dominio.Interfaces.Mediator;
 using ProjetoMetaMensagem.Dominio.UseCases.Empresa.AlteraEmpresa;
 using ProjetoMetaMensagem.Dominio.UseCases.Empresa.AtualizaWabaId;
 using ProjetoMetaMensagem.Dominio.UseCases.Empresa.ConectaContaMeta;
+using ProjetoMetaMensagem.Dominio.UseCases.Empresa.RegistraNumeroEmpresa;
+using ProjetoMetaMensagem.WebAPI.Controllers.Numero;
 using ProjetoMetaMensagem.Dominio.UseCases.Empresa.CriaContaCliente;
 using ProjetoMetaMensagem.Dominio.UseCases.Empresa.CriaEmpresa;
 using ProjetoMetaMensagem.Dominio.UseCases.Empresa.CriaSubcontaAsaas;
@@ -125,20 +127,19 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Empresa
             }
         }
 
-        // Embedded Signup a nivel de Empresa: provisiona a empresa (cliente novo, cadastrado
-        // via "Cadastro rápido") com WabaId/PhoneNumberId/AccessToken proprios, pra ela deixar
-        // de compartilhar o numero da Contact Solution. So a conta de plataforma pode chamar --
-        // nao expor isso pra admin de empresa cliente, que nao tem "code" nenhum pra trocar
-        // (o botao nem aparece pra ele no front) e nao faz sentido reconectar a propria conta.
+        // Embedded Signup a nivel de Empresa ("Conectar ao WhatsApp"): da a ela WABA e numero
+        // proprios em vez do numero compartilhado da Contact Solution. Conta de plataforma ou o
+        // admin da propria empresa -- quem pagou o plano conecta sozinho. O EmpresaAccessFilter
+        // barra o admin do cliente que mandar a EmpresaId de outra empresa no corpo.
         [HttpPost("api/v2/empresa/conectar-meta")]
         public async Task<IActionResult> ConectarMeta([FromBody] ConectaContaMetaCommand command)
         {
             try
             {
-                command.SolicitanteEhAdminDaPlataforma = this.EhAdminDaPlataforma();
-                if (!command.SolicitanteEhAdminDaPlataforma)
+                command.SolicitantePodeConectar = this.EhAdminDaPlataforma() || this.EhAdmin();
+                if (!command.SolicitantePodeConectar)
                 {
-                    return StatusCode(403, new { mensagem = "Apenas a conta de plataforma pode conectar uma empresa direto à Meta.", tipo = "Negocio" });
+                    return StatusCode(403, new { mensagem = "Apenas administradores podem conectar a empresa ao WhatsApp.", tipo = "Negocio" });
                 }
 
                 var resultado = await _mediator.Send(command);
@@ -147,6 +148,32 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Empresa
             catch (Exception ex)
             {
                 return StatusCode(500, new { mensagem = TratamentoErro.Tratar(ex, _logger, "EmpresasController.ConectarMeta"), tipo = "Servico" });
+            }
+        }
+
+        [HttpPost("api/v2/empresa/{empresaId}/registrar-numero")]
+        public async Task<IActionResult> RegistrarNumero([FromRoute] Guid empresaId, [FromBody] AtivaCoexistenciaRequestBody body)
+        {
+            try
+            {
+                // Corpo so com o PIN: o EmpresaAccessFilter confere a empresa pela rota.
+                var command = new RegistraNumeroEmpresaCommand
+                {
+                    EmpresaId = empresaId,
+                    Pin = body?.Pin,
+                    SolicitantePodeConectar = this.EhAdminDaPlataforma() || this.EhAdmin()
+                };
+                if (!command.SolicitantePodeConectar)
+                {
+                    return StatusCode(403, new { mensagem = "Apenas administradores podem registrar o número da empresa.", tipo = "Negocio" });
+                }
+
+                var resultado = await _mediator.Send(command);
+                return this.ValidateResponse((int)HttpStatusCode.OK, resultado);
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new { mensagem = TratamentoErro.Tratar(ex, _logger, "EmpresasController.RegistrarNumero"), tipo = "Servico" });
             }
         }
 

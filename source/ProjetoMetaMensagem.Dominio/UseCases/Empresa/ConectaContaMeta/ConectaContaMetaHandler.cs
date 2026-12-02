@@ -4,6 +4,7 @@ using ProjetoMetaMensagem.Dominio.Help.Error;
 using ProjetoMetaMensagem.Dominio.Interfaces;
 using ProjetoMetaMensagem.Dominio.Interfaces.Mediator;
 using ProjetoMetaMensagem.Dominio.Interfaces.Servicos;
+using ProjetoMetaMensagem.Dominio.UseCases.Numero.Common;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -14,12 +15,15 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Empresa.ConectaContaMeta
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IMetaService _metaService;
+        private readonly ICredenciaisMetaDaPlataforma _credenciaisMetaDaPlataforma;
         private readonly ILogger<ConectaContaMetaHandler> _logger;
 
-        public ConectaContaMetaHandler(IUnitOfWork unitOfWork, IMetaService metaService, ILogger<ConectaContaMetaHandler> logger)
+        public ConectaContaMetaHandler(IUnitOfWork unitOfWork, IMetaService metaService,
+            ICredenciaisMetaDaPlataforma credenciaisMetaDaPlataforma, ILogger<ConectaContaMetaHandler> logger)
         {
             _unitOfWork = unitOfWork;
             _metaService = metaService;
+            _credenciaisMetaDaPlataforma = credenciaisMetaDaPlataforma;
             _logger = logger;
         }
 
@@ -35,69 +39,81 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Empresa.ConectaContaMeta
                 return response;
             }
 
+            // Rollback() do UnitOfWork estoura sem transacao aberta, e boa parte do que pode falhar
+            // aqui (troca do code na Meta) acontece antes dela -- o estouro esconderia o erro real.
+            var transacaoAberta = false;
             try
             {
-                _unitOfWork.BeginTransaction();
-
                 var empresa = await _unitOfWork.Empresa.ObterPorId(command.EmpresaId);
                 if (empresa == null)
                 {
-                    _unitOfWork.Rollback();
                     response.AddErro("Empresa não encontrada.");
                     return response;
                 }
 
-                // Troca o "code" do Embedded Signup pelo token de sistema (short-lived) --
-                // mesma chamada usada pelo Embedded Signup a nivel de Numero.
-                var shortLivedToken = await _metaService.TrocarCodeEmbeddedSignupAsync(command.Code);
-
-                if (string.IsNullOrEmpty(shortLivedToken))
+                // O token que sai do "code" ja e o de usuario de sistema de integracao do negocio
+                // (o fluxo de Tech Provider da Meta usa ele direto). Nao passa pelo
+                // fb_exchange_token: aquilo e para token de usuario, e trocar poderia devolver um
+                // token de 60 dias -- a empresa desconectaria sozinha sem nada para renovar.
+                var accessToken = await _metaService.TrocarCodeEmbeddedSignupAsync(command.Code);
+                if (string.IsNullOrEmpty(accessToken))
                 {
-                    _unitOfWork.Rollback();
                     response.AddErro("A Meta aceitou a requisição, mas não retornou um token de sistema válido.");
                     return response;
                 }
 
-                // Sem essa troca o token expira rapido (short-lived). Falha aqui nao deve
-                // impedir a conexao: cai pro token curto mesmo, fica pendente de renovacao
-                // (mesmo comportamento do IniciaEmbeddedSignupHandler).
-                var accessToken = shortLivedToken;
-                try
+                var phoneNumberId = await EmbeddedSignupMeta.ResolverPhoneNumberIdAsync(
+                    _metaService, command.PhoneNumberId, command.WabaId, accessToken, _logger);
+                if (string.IsNullOrEmpty(phoneNumberId))
                 {
-                    var longLived = await _metaService.TrocarTokenLongLivedAsync(shortLivedToken);
-                    accessToken = longLived.Token;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Falha ao trocar token do Embedded Signup por long-lived, mantendo o token curto. Empresa {EmpresaId}", command.EmpresaId);
+                    response.AddErro("Não foi possível identificar qual número foi conectado na Meta. Tente conectar novamente escolhendo um único número.");
+                    return response;
                 }
 
+                // Quem tem acesso ao Business da Contact Solution ve o numero da plataforma no popup.
+                // Escolher ele registraria o numero que atende todas as empresas com o PIN deste
+                // cliente e ainda o tiraria das outras empresas que o compartilham.
+                var wabaDaPlataforma = await _credenciaisMetaDaPlataforma.ObterWabaIdDaPlataforma();
+                var outrasEmpresasNoNumero = (await _unitOfWork.Empresa.ObterTodasPorPhoneNumberId(phoneNumberId))
+                    .Where(id => id != command.EmpresaId);
+                if ((!string.IsNullOrEmpty(command.WabaId) && string.Equals(command.WabaId, wabaDaPlataforma, StringComparison.Ordinal)) || outrasEmpresasNoNumero.Any())
+                {
+                    response.AddErro("O número escolhido já pertence a outra conta da Contact Solution. Conecte o número próprio da empresa.");
+                    return response;
+                }
+
+                _unitOfWork.BeginTransaction();
+                transacaoAberta = true;
                 await _unitOfWork.Empresa.AtualizarCredenciaisMeta(
-                    command.EmpresaId, command.WabaId, command.PhoneNumberId, accessToken);
-
+                    command.EmpresaId, command.WabaId, phoneNumberId, accessToken);
                 _unitOfWork.Commit();
+                transacaoAberta = false;
 
-                // Assina o app no WABA depois do commit: efeito colateral na Meta, nao no nosso
-                // banco -- uma falha aqui nao deve derrubar a conexao que ja foi persistida.
+                // Daqui pra baixo e efeito colateral na Meta, nao no nosso banco: uma falha nao
+                // desfaz a conexao ja gravada, so fica pendente de nova tentativa.
                 var appAssinado = !string.IsNullOrEmpty(command.WabaId)
                     && await _metaService.AssinarAppNoWabaAsync(command.WabaId, accessToken);
-
                 if (!appAssinado)
                 {
                     _logger.LogWarning("Falha ao assinar o app no WABA {WabaId} apos conectar a Empresa {EmpresaId}. A empresa ficara sem receber mensagens ate uma sincronizacao bem sucedida.", command.WabaId, command.EmpresaId);
                 }
 
+                var (registrado, erroRegistro) = await EmbeddedSignupMeta.RegistrarAsync(
+                    _metaService, phoneNumberId, accessToken, command.Pin!, _logger);
+
                 response.AddValue(new ConectaContaMetaResult
                 {
                     Sucesso = true,
                     WabaId = command.WabaId,
-                    PhoneNumberId = command.PhoneNumberId,
-                    AppAssinado = appAssinado
+                    PhoneNumberId = phoneNumberId,
+                    AppAssinado = appAssinado,
+                    NumeroRegistrado = registrado,
+                    ErroRegistro = erroRegistro
                 });
             }
             catch (Exception ex)
             {
-                _unitOfWork.Rollback();
+                if (transacaoAberta) _unitOfWork.Rollback();
                 response.AddErroServico(ex, _logger, nameof(ConectaContaMetaHandler));
             }
 
