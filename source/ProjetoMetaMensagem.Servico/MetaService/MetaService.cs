@@ -159,16 +159,21 @@ namespace ProjetoMetaMensagem.Servico.MetaService
             }
         }
 
+        private const string AppIdContactSolution = "951197071189547";
+
         public async Task<string> TrocarCodeEmbeddedSignupAsync(string code)
         {
-            // Sem isto a Meta responde "Missing client_id parameter", que parece erro do cliente.
-            // O AppId so e usado aqui, entao faltou em producao sem nada mais quebrar.
-            if (string.IsNullOrWhiteSpace(_configuration.AppId) || string.IsNullOrWhiteSpace(_configuration.AppSecret))
+            // O AppId so e usado aqui, entao faltou em producao sem nada mais quebrar e a Meta
+            // respondeu "Missing client_id parameter". Ele nao e segredo (o mesmo valor esta no
+            // FB.init do index.html do front), entao cai no app da Contact Solution quando a
+            // config nao traz. O AppSecret continua obrigatorio.
+            var appId = string.IsNullOrWhiteSpace(_configuration.AppId) ? AppIdContactSolution : _configuration.AppId;
+            if (string.IsNullOrWhiteSpace(_configuration.AppSecret))
             {
-                throw new InvalidOperationException("ApiWhatsappConnectionConfiguration:AppId ou :AppSecret nao configurado: o Embedded Signup nao consegue trocar o code.");
+                throw new InvalidOperationException("ApiWhatsappConnectionConfiguration:AppSecret nao configurado: o Embedded Signup nao consegue trocar o code.");
             }
 
-            var endpoint = $"oauth/access_token?client_id={_configuration.AppId}&client_secret={_configuration.AppSecret}&code={Uri.EscapeDataString(code)}";
+            var endpoint = $"oauth/access_token?client_id={appId}&client_secret={_configuration.AppSecret}&code={Uri.EscapeDataString(code)}";
 
             try
             {
