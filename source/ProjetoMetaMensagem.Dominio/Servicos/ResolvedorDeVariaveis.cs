@@ -32,18 +32,32 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         public const string TaxaJurosMensal = "taxaJurosMensal";
         // Fatura + multa + juros do dia (CalculoCobrancaPix) -- o mesmo valor do Pix gerado.
         public const string ValorAtualizado = "valorAtualizado";
+        // Mesmo calculo, com o vencimento do mes passado. Se o contato tem cobranca em aberto
+        // vencendo no mes passado, o valor e o dela (bate com o link); senao, o do cadastro.
+        public const string ValorAtualizadoMesAnterior = "valorAtualizadoMesAnterior";
         // Dependem do Pix gerado no Asaas, que so existe no momento do envio: aqui viram
         // marcadores, trocados pelo PreparadorCobrancaPix depois que o Pix e criado.
         public const string PixCopiaECola = "pixCopiaECola";
         public const string LinkPagamento = "linkPagamento";
+        // Link da cobranca que o contato ja tem em aberto (vencimento no mes atual ou no passado),
+        // para lembrar o cliente sem abrir outra: o template nao precisa "gerar cobranca".
+        public const string LinkCobrancaMesAtual = "linkCobrancaMesAtual";
+        public const string LinkCobrancaMesAnterior = "linkCobrancaMesAnterior";
 
         public const string MarcadorPixCopiaECola = "\u0001PIX_COPIA_E_COLA\u0001";
         public const string MarcadorLinkPagamento = "\u0001PIX_LINK_PAGAMENTO\u0001";
+        // Trocados por PreparadorCobrancaPix.AplicarCobrancasEmAbertoAsync, que busca a cobranca.
+        public const string MarcadorLinkCobrancaMesAtual = "\u0001LINK_COBRANCA_MES_ATUAL\u0001";
+        public const string MarcadorLinkCobrancaMesAnterior = "\u0001LINK_COBRANCA_MES_ANTERIOR\u0001";
+        public const string MarcadorValorMesAnterior = "\u0001VALOR_MES_ANTERIOR\u0001";
+
+        public static bool EhMarcadorDeCobrancaEmAberto(string? valor) =>
+            valor == MarcadorLinkCobrancaMesAtual || valor == MarcadorLinkCobrancaMesAnterior || valor == MarcadorValorMesAnterior;
 
         public static readonly string[] CamposDoContato =
         {
             Nome, NomeCliente, Telefone, ValorFatura, DiaVencimento, DataVencimento, DataVencimentoMesAnterior, TaxaJuros, TaxaJurosMensal,
-            ValorAtualizado, PixCopiaECola, LinkPagamento
+            ValorAtualizado, ValorAtualizadoMesAnterior, PixCopiaECola, LinkPagamento, LinkCobrancaMesAtual, LinkCobrancaMesAnterior
         };
 
         // Sem casa decimal fixa em pt-BR (405 vira "405,00") o template sai com o valor cru do
@@ -110,7 +124,9 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             return campo switch
             {
                 ValorFatura => $"R$ {cobranca.Valor.ToString("N2", Brasil)}",
-                ValorAtualizado => $"R$ {(cobranca.ValorCobrado ?? cobranca.Valor).ToString("N2", Brasil)}",
+                // A cobranca da recorrencia e a referencia: "mes passado" e "mes atual" falam dela.
+                ValorAtualizado or ValorAtualizadoMesAnterior => FormatarValor(cobranca.ValorCobrado ?? cobranca.Valor),
+                LinkCobrancaMesAtual or LinkCobrancaMesAnterior => MarcadorLinkPagamento,
                 DiaVencimento => cobranca.DataVencimento.Day.ToString(),
                 DataVencimento => cobranca.DataVencimento.ToString("dd/MM/yyyy", Brasil),
                 _ => Resolver(variavel, contato, parametros, hoje)
@@ -137,8 +153,11 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                 TaxaJuros => contato.TaxaJuros?.ToString("N2", Brasil) ?? string.Empty,
                 TaxaJurosMensal => contato.TaxaJurosMensal?.ToString("N2", Brasil) ?? string.Empty,
                 ValorAtualizado => FormatarValorAtualizado(contato, hoje),
+                ValorAtualizadoMesAnterior => MarcadorValorMesAnterior,
                 PixCopiaECola => MarcadorPixCopiaECola,
                 LinkPagamento => MarcadorLinkPagamento,
+                LinkCobrancaMesAtual => MarcadorLinkCobrancaMesAtual,
+                LinkCobrancaMesAnterior => MarcadorLinkCobrancaMesAnterior,
                 _ => string.Empty
             };
         }
@@ -151,14 +170,24 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         // tambem precisa desse clamp pra gravar CobrancaCliente.DataVencimento -- duplicar essa
         // conta foi exatamente o tipo de bug que este arquivo existe pra evitar (ver comentario
         // da classe).
-        private static string FormatarValorAtualizado(Contato contato, DateTime hoje)
+        private static string FormatarValorAtualizado(Contato contato, DateTime hoje) =>
+            FormatarValorAtualizado(contato, CalcularDataVencimento(contato.DiaVencimento, hoje) ?? hoje.Date, hoje);
+
+        // Sem cobranca em aberto do mes passado: fatura do cadastro com os encargos desde o
+        // vencimento do mes passado.
+        public static string FormatarValorAtualizadoMesAnterior(Contato contato, DateTime hoje) =>
+            FormatarValorAtualizado(contato, CalcularDataVencimento(contato.DiaVencimento, hoje.AddMonths(-1)) ?? hoje.Date, hoje);
+
+        private static string FormatarValorAtualizado(Contato contato, DateTime vencimento, DateTime hoje)
         {
             if (!contato.ValorFatura.HasValue) return string.Empty;
 
-            var vencimento = CalcularDataVencimento(contato.DiaVencimento, hoje) ?? hoje.Date;
             var valor = CalculoCobrancaPix.ValorAtualizado(contato.ValorFatura.Value, contato.TaxaJuros, contato.TaxaJurosMensal, vencimento, hoje);
-            return $"R$ {valor.ToString("N2", Brasil)}";
+            return FormatarValor(valor);
         }
+
+        // "R$ " montado a mao: ver o comentario do ValorFatura em ResolverCampo.
+        public static string FormatarValor(decimal valor) => $"R$ {valor.ToString("N2", Brasil)}";
 
         // O pt-BR devolve o mes em minusculo ("outubro"); capitalizado porque costuma abrir frase
         // ou vir depois de ":" no template.

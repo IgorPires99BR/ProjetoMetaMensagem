@@ -107,13 +107,15 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemTemplateMe
                 // Cobranca (e o Pix dela) nasce ANTES do envio: o Pix vai dentro da mensagem.
                 // Quem ficou sem Pix sai da lista e volta como falha -- cobranca sem forma de
                 // pagamento nao deve chegar ao cliente.
+                var falhasAntesDoEnvio = await _preparadorPix.AplicarCobrancasEmAbertoAsync(command, templateEnviado, HorarioBrasilia.Agora());
+
                 Dictionary<Guid, CobrancaPreparada>? preparadas = null;
                 if (templateEnviado != null && templateEnviado.GeraCobranca)
                 {
                     preparadas = await _preparadorPix.PrepararAsync(
                         command.IdEmpresa, templateEnviado, await ObterContatosDoLote(command), HorarioBrasilia.Agora());
                 }
-                var falhasAntesDoEnvio = _preparadorPix.AplicarNoLote(command, templateEnviado, preparadas);
+                falhasAntesDoEnvio.AddRange(_preparadorPix.AplicarNoLote(command, templateEnviado, preparadas));
 
                 var resultadoDisparos = command.Telefones.Count > 0
                     ? await _metaService.EnviarTemplatesEmLoteAsync(command, phoneNumberId, token)

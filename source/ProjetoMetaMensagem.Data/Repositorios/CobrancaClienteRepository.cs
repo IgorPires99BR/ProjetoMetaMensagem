@@ -62,6 +62,22 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 transaction: _session.Transaction);
         }
 
+        public async Task<IEnumerable<CobrancaCliente>> ObterEmAbertoDosContatos(Guid empresaId, IEnumerable<Guid> contatoIds,
+            DateTime vencimentoDe, DateTime vencimentoAte)
+        {
+            var sql = @"
+                SELECT * FROM CobrancaCliente
+                WHERE EmpresaId = @EmpresaId
+                  AND ContatoId IN @ContatoIds
+                  AND Ativo = 1
+                  AND Status IN ('PENDENTE', 'VENCIDA')
+                  AND DataVencimento >= @VencimentoDe AND DataVencimento < @VencimentoAte";
+
+            return await _session.Connection.QueryAsync<CobrancaCliente>(sql,
+                new { EmpresaId = empresaId, ContatoIds = contatoIds, VencimentoDe = vencimentoDe.Date, VencimentoAte = vencimentoAte.Date },
+                transaction: _session.Transaction);
+        }
+
         // status = "VENCIDA" pega as gravadas assim (recorrencia enviada) e as pendentes com
         // vencimento no passado, que continuam sem job nenhum transicionando o Status.
         public async Task<IEnumerable<CobrancaCliente>> ObterPorEmpresa(Guid? empresaIdSolicitante, string? status,

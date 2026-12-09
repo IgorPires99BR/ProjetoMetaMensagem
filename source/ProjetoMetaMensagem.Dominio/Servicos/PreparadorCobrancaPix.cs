@@ -81,6 +81,11 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         // contato e tira da lista quem nao pode receber (Pix nao gerado). Devolve as falhas
         // desses destinatarios, no formato do resultado da Meta.
         List<ResultadoEnvioTemplate> AplicarNoLote(EnviarMensagemTemplateMetaLoteCommand command, Template? template, Dictionary<Guid, CobrancaPreparada>? preparadas);
+
+        // Troca os marcadores de cobranca em aberto (link do mes atual/passado e valor do mes
+        // passado) pelos da cobranca que cada contato ja tem, sem abrir outra. Tira da lista quem
+        // nao tem a cobranca pedida e devolve essas falhas. Roda antes do AplicarNoLote.
+        Task<List<ResultadoEnvioTemplate>> AplicarCobrancasEmAbertoAsync(EnviarMensagemTemplateMetaLoteCommand command, Template? template, DateTime agora);
     }
 
     public class PreparadorCobrancaPix : IPreparadorCobrancaPix
@@ -474,6 +479,146 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             command.Telefones = novosTelefones;
             if (command.ContatosIds != null) command.ContatosIds = novosContatosIds;
             return falhas;
+        }
+
+        private record CobrancaEmAbertoAplicada(List<string>? Valores, CobrancaPreparada? DoLink, string? Erro, bool ErroTransitorio);
+
+        public async Task<List<ResultadoEnvioTemplate>> AplicarCobrancasEmAbertoAsync(
+            EnviarMensagemTemplateMetaLoteCommand command, Template? template, DateTime agora)
+        {
+            var falhas = new List<ResultadoEnvioTemplate>();
+            var telefones = command.Telefones ?? new List<string>();
+            var contatosIds = command.ContatosIds ?? new List<string>();
+
+            string? ContatoDe(int i) => i < contatosIds.Count ? contatosIds[i] : null;
+            var comMarcador = Enumerable.Range(0, telefones.Count)
+                .Where(i => command.ParametrosBodyDoDestinatario(i).Any(ResolvedorDeVariaveis.EhMarcadorDeCobrancaEmAberto))
+                .ToHashSet();
+            if (comMarcador.Count == 0) return falhas;
+
+            var ids = comMarcador
+                .Select(i => Guid.TryParse(ContatoDe(i), out var id) ? id : Guid.Empty)
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            var inicioMesAtual = new DateTime(agora.Year, agora.Month, 1);
+            var inicioMesAnterior = inicioMesAtual.AddMonths(-1);
+            var contatos = new Dictionary<Guid, Contato>();
+            var cobrancas = new List<CobrancaCliente>();
+            foreach (var lote in ids.Chunk(1000))
+            {
+                foreach (var contato in await _unitOfWork.Contato.ObterPorIds(command.IdEmpresa, lote))
+                    contatos[contato.Id] = contato;
+                cobrancas.AddRange(await _unitOfWork.CobrancaCliente.ObterEmAbertoDosContatos(
+                    command.IdEmpresa, lote, inicioMesAnterior, inicioMesAtual.AddMonths(1)));
+            }
+
+            var botaoInformado = command.ParametrosButton?.Any(p => !string.IsNullOrWhiteSpace(p)) ?? false;
+            var preencherBotao = template != null && PixNoTemplate.TemBotaoUrlDinamico(template) && !botaoInformado;
+            var preencherCabecalho = template != null && PixNoTemplate.TemCabecalhoImagem(template)
+                && string.IsNullOrWhiteSpace(command.ParametroHeaderMediaUrl);
+
+            // Telefone2 repete o contato: a cobranca (e o Pix renovado) e uma so.
+            var porContato = new Dictionary<string, CobrancaEmAbertoAplicada>(StringComparer.OrdinalIgnoreCase);
+            var novosTelefones = new List<string>();
+            var novosContatosIds = new List<string>();
+
+            for (var i = 0; i < telefones.Count; i++)
+            {
+                var contatoIdTexto = ContatoDe(i);
+                if (comMarcador.Contains(i))
+                {
+                    if (contatoIdTexto == null || !porContato.TryGetValue(contatoIdTexto, out var aplicada))
+                    {
+                        aplicada = Guid.TryParse(contatoIdTexto, out var contatoId) && contatos.TryGetValue(contatoId, out var contato)
+                            ? await AplicarCobrancaEmAbertoAsync(command.ParametrosBodyDoDestinatario(i).ToList(), contato,
+                                cobrancas.Where(c => c.ContatoId == contatoId).ToList(), inicioMesAtual, agora)
+                            : new CobrancaEmAbertoAplicada(null, null, "O contato não existe mais.", false);
+                        if (contatoIdTexto != null) porContato[contatoIdTexto] = aplicada;
+                    }
+
+                    if (aplicada.Erro != null)
+                    {
+                        falhas.Add(new ResultadoEnvioTemplate
+                        {
+                            Sucesso = false,
+                            Erro = aplicada.Erro,
+                            TipoFalha = aplicada.ErroTransitorio ? TipoFalhaEnvio.Transitoria : TipoFalhaEnvio.Definitiva,
+                            ContatoId = contatoIdTexto!,
+                            Telefone = telefones[i]
+                        });
+                        continue;
+                    }
+
+                    command.ParametrosBodyPorContato[contatoIdTexto!] = aplicada.Valores!;
+                    if (aplicada.DoLink is { TemPix: true } doLink)
+                    {
+                        if (preencherBotao) command.ParametrosButtonPorContato[contatoIdTexto!] = new List<string> { doLink.Cobranca.Txid! };
+                        if (preencherCabecalho) command.HeaderMediaUrlPorContato[contatoIdTexto!] = doLink.UrlQrCode!;
+                    }
+                }
+
+                novosTelefones.Add(telefones[i]);
+                if (i < contatosIds.Count) novosContatosIds.Add(contatosIds[i]);
+            }
+
+            command.Telefones = novosTelefones;
+            if (command.ContatosIds != null) command.ContatosIds = novosContatosIds;
+            return falhas;
+        }
+
+        private async Task<CobrancaEmAbertoAplicada> AplicarCobrancaEmAbertoAsync(
+            List<string> valores, Contato contato, List<CobrancaCliente> cobrancasDoContato, DateTime inicioMesAtual, DateTime agora)
+        {
+            // Mais de uma no mesmo mes (reenvio de template que gera cobranca): vale a mais recente.
+            CobrancaCliente? DoMes(DateTime inicio) => cobrancasDoContato
+                .Where(c => c.DataVencimento >= inicio && c.DataVencimento < inicio.AddMonths(1))
+                .OrderByDescending(c => c.DataVencimento)
+                .ThenByDescending(c => c.DataCriacao)
+                .FirstOrDefault();
+
+            var preparadas = new Dictionary<Guid, CobrancaPreparada>();
+            CobrancaPreparada? doLink = null;
+
+            // Links primeiro: renovar o Pix recalcula o ValorCobrado que o valor do mes passado usa.
+            for (var i = 0; i < valores.Count; i++)
+            {
+                var mesAtual = valores[i] == ResolvedorDeVariaveis.MarcadorLinkCobrancaMesAtual;
+                if (!mesAtual && valores[i] != ResolvedorDeVariaveis.MarcadorLinkCobrancaMesAnterior) continue;
+
+                var inicio = mesAtual ? inicioMesAtual : inicioMesAtual.AddMonths(-1);
+                var cobranca = DoMes(inicio);
+                if (cobranca == null)
+                    return new(null, null, $"O contato não tem cobrança em aberto com vencimento em {ResolvedorDeVariaveis.NomeDoMes(inicio).ToLowerInvariant()}/{inicio.Year}.", false);
+
+                if (!preparadas.TryGetValue(cobranca.Id, out var preparada))
+                {
+                    preparada = await GarantirPixAsync(cobranca, contato, agora);
+                    if (preparada.Erro != null) return new(null, null, preparada.Erro, preparada.ErroTransitorio);
+                    preparadas[cobranca.Id] = preparada;
+                }
+
+                valores[i] = preparada.LinkPagamento!;
+                doLink ??= preparada;
+            }
+
+            for (var i = 0; i < valores.Count; i++)
+            {
+                if (valores[i] != ResolvedorDeVariaveis.MarcadorValorMesAnterior) continue;
+
+                var cobranca = DoMes(inicioMesAtual.AddMonths(-1));
+                valores[i] = cobranca == null
+                    ? ResolvedorDeVariaveis.FormatarValorAtualizadoMesAnterior(contato, agora)
+                    : ResolvedorDeVariaveis.FormatarValor(preparadas.TryGetValue(cobranca.Id, out var preparada) && preparada.Cobranca.ValorCobrado.HasValue
+                        ? preparada.Cobranca.ValorCobrado.Value
+                        : CalculoCobrancaPix.ValorAtualizado(cobranca.Valor, contato.TaxaJuros, contato.TaxaJurosMensal, cobranca.DataVencimento, agora));
+
+                if (string.IsNullOrEmpty(valores[i]))
+                    return new(null, null, "O cadastro do contato está sem valor da fatura.", false);
+            }
+
+            return new(valores, doLink, null, false);
         }
 
         public string? AplicarNasVariaveis(List<string> valores, CobrancaPreparada? preparada)

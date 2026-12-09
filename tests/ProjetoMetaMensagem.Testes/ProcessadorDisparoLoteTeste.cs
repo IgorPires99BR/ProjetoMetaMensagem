@@ -398,6 +398,9 @@ public class ProcessadorDisparoLoteTeste
             return Task.CompletedTask;
         }
 
+        public Task<List<ResultadoEnvioTemplate>> AplicarCobrancasEmAbertoAsync(EnviarMensagemTemplateMetaLoteCommand command, Template? template, DateTime agora) =>
+            Task.FromResult(new List<ResultadoEnvioTemplate>());
+
         public Task<CobrancaPreparada> GarantirPixAsync(CobrancaCliente cobranca, Contato contato, DateTime agora) => throw new NotSupportedException();
         public Task<string?> EncerrarPixAsync(CobrancaCliente cobranca) => throw new NotSupportedException();
         public string? AplicarNasVariaveis(List<string> valores, CobrancaPreparada? preparada) => throw new NotSupportedException();

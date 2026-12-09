@@ -196,6 +196,19 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             var validacao = new EnviarMensagemTemplateMetaLoteValidator().Validate(envio);
             if (!validacao.IsValid) return await Falhou(validacao.Errors[0].ErrorMessage);
 
+            // Antes da cobranca nova: contato sem a cobranca em aberto pedida nao chega a gerar Pix.
+            var falhasEmAberto = await _preparadorPix.AplicarCobrancasEmAbertoAsync(envio, template, agora);
+            if (envio.Telefones.Count == 0)
+            {
+                var erro = falhasEmAberto.Select(f => f.Erro).FirstOrDefault() ?? "Não foi possível preparar a mensagem.";
+                if (falhasEmAberto.All(f => f.TipoFalha == TipoFalhaEnvio.Transitoria) && item.Tentativas < MaximoDeTentativas)
+                {
+                    await _unitOfWork.DisparoLote.AgendarNovaTentativa(item.Id, EsperaDaTentativa(item.Tentativas), erro);
+                    return new Preparo(null, null, ResultadoProcessamentoDisparo.Instavel);
+                }
+                return await Falhou(erro);
+            }
+
             CobrancaPreparada? preparada = null;
             Dictionary<Guid, CobrancaPreparada>? preparadas = null;
             if (template.GeraCobranca)

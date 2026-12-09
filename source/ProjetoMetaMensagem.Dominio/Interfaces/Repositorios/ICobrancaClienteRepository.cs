@@ -42,5 +42,10 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
         // Ativas e em atraso (mesma regra do filtro VENCIDA da tela de cobrancas), para marcar os
         // clientes devedores na tela de Contatos. empresaIdSolicitante nulo = todas as empresas.
         Task<IEnumerable<CobrancaCliente>> ObterEmAtraso(Guid? empresaIdSolicitante, DateTime hoje);
+
+        // Ativas e em aberto destes contatos, com vencimento em [vencimentoDe, vencimentoAte): o
+        // link que a mensagem reenvia sem abrir outra cobranca.
+        Task<IEnumerable<CobrancaCliente>> ObterEmAbertoDosContatos(Guid empresaId, IEnumerable<Guid> contatoIds,
+            DateTime vencimentoDe, DateTime vencimentoAte);
     }
 }

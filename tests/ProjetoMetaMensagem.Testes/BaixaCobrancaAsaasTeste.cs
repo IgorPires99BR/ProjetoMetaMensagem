@@ -7,6 +7,7 @@ using ProjetoMetaMensagem.Dominio.Common;
 using ProjetoMetaMensagem.Dominio.Servicos;
 using ProjetoMetaMensagem.Dominio.UseCases.CobrancaCliente.AlteraAtivoCobrancaCliente;
 using ProjetoMetaMensagem.Dominio.UseCases.CobrancaCliente.SimulaPagamentoSandbox;
+using ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemTemplateMetaLote;
 using Xunit;
 
 namespace ProjetoMetaMensagem.Testes;
@@ -623,6 +624,124 @@ public class BaixaCobrancaAsaasTeste
         Assert.Equal("20/10/2026", Valor(ResolvedorDeVariaveis.DataVencimento));
     }
 
+    [Fact]
+    public void Recorrencia_usa_a_propria_cobranca_nas_variaveis_de_mes_passado_e_de_link()
+    {
+        var contato = new Contato { NomeContato = "Maria", ValorFatura = 999m, DiaVencimento = 5 };
+        var cobranca = new CobrancaCliente { Valor = 405m, ValorCobrado = 413.78m, DataVencimento = new DateTime(2026, 10, 20) };
+        string Valor(string origem) => ResolvedorDeVariaveis.ResolverDaCobranca(new AgendamentoVariavelDto { Origem = origem }, contato, cobranca,
+            new Dictionary<Guid, Parametro>(), new DateTime(2026, 11, 4));
+
+        Assert.Equal("R$ 413,78", Valor(ResolvedorDeVariaveis.ValorAtualizadoMesAnterior));
+        Assert.Equal(ResolvedorDeVariaveis.MarcadorLinkPagamento, Valor(ResolvedorDeVariaveis.LinkCobrancaMesAnterior));
+        Assert.Equal(ResolvedorDeVariaveis.MarcadorLinkPagamento, Valor(ResolvedorDeVariaveis.LinkCobrancaMesAtual));
+    }
+
+    // Lembrete de debito pela tela de Disparos: o link e o da cobranca de outubro que ja existe,
+    // sem abrir outra (o repositorio falso estoura em Incluir) e sem gerar Pix novo enquanto o
+    // atual vale.
+    [Fact]
+    public async Task Link_da_cobranca_do_mes_passado_reaproveita_a_cobranca_e_o_Pix_em_aberto()
+    {
+        var cenario = CobrancaEmAberto(pixExpiraEm: new DateTime(2026, 11, 4, 23, 59, 59));
+        var comando = cenario.Comando(ResolvedorDeVariaveis.NomeCliente, ResolvedorDeVariaveis.LinkCobrancaMesAnterior,
+            ResolvedorDeVariaveis.ValorAtualizadoMesAnterior);
+
+        var falhas = await cenario.Preparador.AplicarCobrancasEmAbertoAsync(comando, null, cenario.Agora);
+
+        Assert.Empty(falhas);
+        Assert.Empty(cenario.Pix.Criadas);
+        Assert.Equal(new[] { "Maria Souza", cenario.Pix.LinkPagamento(cenario.Cobranca.Txid!), "R$ 415,13" },
+            comando.ParametrosBodyDoDestinatario(0));
+    }
+
+    [Fact]
+    public async Task Link_da_cobranca_com_Pix_vencido_renova_o_Pix_na_mesma_cobranca()
+    {
+        var cenario = CobrancaEmAberto(pixExpiraEm: new DateTime(2026, 10, 20, 23, 59, 59));
+        var comando = cenario.Comando(ResolvedorDeVariaveis.LinkCobrancaMesAnterior, ResolvedorDeVariaveis.ValorAtualizadoMesAnterior);
+
+        var falhas = await cenario.Preparador.AplicarCobrancasEmAbertoAsync(comando, null, cenario.Agora);
+
+        Assert.Empty(falhas);
+        Assert.Single(cenario.Pix.Criadas);
+        Assert.Equal(1, cenario.Repositorio.PixAtualizados);
+        Assert.Equal(415.13m, cenario.Pix.Criadas[0].Valor);
+        Assert.Equal("R$ 415,13", comando.ParametrosBodyDoDestinatario(0)[1]);
+    }
+
+    [Fact]
+    public async Task Contato_sem_cobranca_em_aberto_no_mes_pedido_fica_fora_do_envio()
+    {
+        var cenario = CobrancaEmAberto(pixExpiraEm: new DateTime(2026, 11, 4, 23, 59, 59));
+        var comando = cenario.Comando(ResolvedorDeVariaveis.LinkCobrancaMesAtual);
+
+        var falhas = await cenario.Preparador.AplicarCobrancasEmAbertoAsync(comando, null, cenario.Agora);
+
+        Assert.Empty(comando.Telefones);
+        Assert.Contains("novembro/2026", Assert.Single(falhas).Erro);
+        Assert.Empty(cenario.Pix.Criadas);
+    }
+
+    [Fact]
+    public async Task Valor_do_mes_passado_sem_cobranca_sai_do_cadastro_com_os_encargos()
+    {
+        var cenario = CobrancaEmAberto(pixExpiraEm: new DateTime(2026, 11, 4, 23, 59, 59));
+        cenario.Cobranca.Status = StatusCobrancaCliente.Paga;
+        cenario.Contato.ValorFatura = 500m;
+        var comando = cenario.Comando(ResolvedorDeVariaveis.ValorAtualizadoMesAnterior);
+
+        var falhas = await cenario.Preparador.AplicarCobrancasEmAbertoAsync(comando, null, cenario.Agora);
+
+        Assert.Empty(falhas);
+        // 500 + multa de 2% (10,00) + 1% ao mes por 15 dias de atraso desde 20/10 (2,50).
+        Assert.Equal(new[] { "R$ 512,50" }, comando.ParametrosBodyDoDestinatario(0));
+    }
+
+    private record CenarioCobrancaEmAberto(PreparadorCobrancaPix Preparador, PixFalso Pix, CobrancaRepositorioFalso Repositorio,
+                                           CobrancaCliente Cobranca, Contato Contato, DateTime Agora)
+    {
+        public EnviarMensagemTemplateMetaLoteCommand Comando(params string[] origens)
+        {
+            var comando = new EnviarMensagemTemplateMetaLoteCommand
+            {
+                IdEmpresa = Contato.EmpresaId,
+                Telefones = new List<string> { Contato.Telefone },
+                ContatosIds = new List<string> { Contato.Id.ToString() }
+            };
+            ResolvedorDeVariaveis.Preencher(comando, origens.Select(o => new AgendamentoVariavelDto { Origem = o }).ToList(),
+                new[] { (Contato.Telefone, Contato) }, new Dictionary<Guid, Parametro>(), Agora);
+            return comando;
+        }
+    }
+
+    // Cobranca de outubro (vence 20/10) em aberto; o envio e em 04/11, 15 dias depois.
+    private static CenarioCobrancaEmAberto CobrancaEmAberto(DateTime pixExpiraEm)
+    {
+        var empresaId = Guid.NewGuid();
+        var contato = new Contato
+        {
+            Id = Guid.NewGuid(), EmpresaId = empresaId, Telefone = "5511999990000", NomeCliente = "Maria Souza",
+            DiaVencimento = 20, ValorFatura = 405m, TaxaJuros = 2m, TaxaJurosMensal = 1m
+        };
+        var cobranca = new CobrancaCliente
+        {
+            EmpresaId = empresaId, ContatoId = contato.Id, Valor = 405m, ValorCobrado = 415.13m, DataVencimento = new DateTime(2026, 10, 20),
+            Status = StatusCobrancaCliente.Vencida, PixIdExterno = "pay_antigo", PixCopiaECola = "000201antigo", PixExpiraEm = pixExpiraEm,
+            Provedor = ProvedorCobranca.Asaas, RecebidaNaPlataforma = true
+        };
+        cobranca.Txid = CobrancaCliente.TxidDe(cobranca.Id);
+
+        var pix = new PixFalso("PENDING");
+        var repositorio = new CobrancaRepositorioFalso(cobranca);
+        var dados = new DadosBancariosEmpresa { EmpresaId = empresaId, CobrancaPixAtiva = true, RecebimentoNaPlataforma = true };
+        var uow = new UnitOfWorkFalso(repositorio, new DadosBancariosFalso(dados),
+            new EmpresaFalsa(new Empresa { Id = empresaId, Nome = "Sebrecon", Cnpj = "19.183.412/0001-32" }), new ContatoFalso(contato));
+        var preparador = new PreparadorCobrancaPix(uow, pix, new ProvedoresFalsos(pix), new CriptografiaFalsa(), NullLogger<PreparadorCobrancaPix>.Instance);
+
+        return new CenarioCobrancaEmAberto(preparador, pix, repositorio, cobranca, contato, new DateTime(2026, 11, 4, 12, 0, 0));
+    }
+
     private static async Task<(PixFalso, CobrancaRepositorioFalso, CobrancaCliente, CobrancaPreparada)> GarantirPix(
         string statusNoProvedor, DateTime pixExpiraEm, PixException? erroAoCancelar = null, bool pixAtivo = true)
     {
@@ -961,6 +1080,13 @@ public class BaixaCobrancaAsaasTeste
         public Task<int> MarcarPaga(Guid id, Guid? empresaIdSolicitante, DateTime dataPagamento) => throw new NotSupportedException();
         public Task<int> MarcarVencida(Guid id) => throw new NotSupportedException();
         public Task<IEnumerable<CobrancaCliente>> ObterEmAtraso(Guid? empresaIdSolicitante, DateTime hoje) => throw new NotSupportedException();
+
+        public Task<IEnumerable<CobrancaCliente>> ObterEmAbertoDosContatos(Guid empresaId, IEnumerable<Guid> contatoIds, DateTime vencimentoDe, DateTime vencimentoAte) =>
+            Task.FromResult<IEnumerable<CobrancaCliente>>(
+                contatoIds.Contains(_cobranca.ContatoId) && _cobranca.Ativo && StatusCobrancaCliente.EmAberto(_cobranca.Status)
+                && _cobranca.DataVencimento >= vencimentoDe && _cobranca.DataVencimento < vencimentoAte
+                    ? new[] { _cobranca }
+                    : Array.Empty<CobrancaCliente>());
 
         public Task<int> Inativar(Guid id, Guid? empresaIdSolicitante, DateTime agora)
         {
