@@ -60,7 +60,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Flows.CriaFlow
                 };
 
                 // Se houver uma etapa anterior no loop, atualizamos o ponteiro dela para esta nova
-                if (etapaAnterior != null)
+                // Encerrar e Passar para atendente terminam o caminho: ligar a etapa seguinte a elas
+                // fazia o cliente receber a mensagem do OUTRO botao (a etapa seguinte na lista e
+                // normalmente o inicio do caminho B).
+                if (etapaAnterior != null && !FlowEtapa.TerminaOFlow(etapaAnterior.NomeEtapa))
                 {
                     etapaAnterior.ProximaEtapaId = novaEtapa.Id;
                 }

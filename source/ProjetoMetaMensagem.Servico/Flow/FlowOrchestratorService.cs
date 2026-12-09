@@ -94,6 +94,26 @@ namespace ProjetoMetaMensagem.Servico.Flow
                     return resultado;
                 }
 
+                // Conversa que parou num Encerrar antes desta correcao continua "ativa" no banco.
+                // Antes, a mensagem seguinte do cliente era gasta so para fecha-la, sem resposta
+                // nenhuma. Agora ela e finalizada aqui e a mensagem segue como inicio de conversa.
+                if (estadoAtual?.EtapaAtualId != null)
+                {
+                    var etapaDaConversa = await _unitOfWork.Flow.ObterEtapaPorId(estadoAtual.EtapaAtualId.Value);
+                    if (etapaDaConversa?.NomeEtapa == FlowEtapa.TipoEncerrar)
+                    {
+                        estadoAtual.Finalizado = true;
+                        estadoAtual.DataAtualizacao = DateTime.Now;
+                        await _unitOfWork.ConversationState.Atualizar(estadoAtual);
+
+                        _logger.LogInformation(
+                            "Conversa {EstadoId} do contato {ContatoId} estava parada num Encerrar; finalizada e mensagem tratada como nova conversa",
+                            estadoAtual.Id, contatoId);
+
+                        estadoAtual = null;
+                    }
+                }
+
                 if (estadoAtual == null)
                 {
                     // 2. Nao ha conversa ativa -> busca um flow cujo gatilho corresponda a mensagem.
@@ -196,6 +216,7 @@ namespace ProjetoMetaMensagem.Servico.Flow
 
                     estadoAtual.EtapaAtualId = etapaFinalDaVez.Id;
                     estadoAtual.DataAtualizacao = DateTime.Now;
+                    AplicarFimDoFlow(estadoAtual, etapaFinalDaVez, resultado);
                     await _unitOfWork.ConversationState.Atualizar(estadoAtual);
 
                     resultado.Sucesso = true;
@@ -354,9 +375,11 @@ namespace ProjetoMetaMensagem.Servico.Flow
                     proximaEtapa = await EncadearEtapasSemRespostaAsync(
                         proximaEtapa, estadoAtual, empresaId, celular, phoneNumberIdOrigem);
 
-                    // 10. Atualiza o estado da conversa
+                    // 10. Atualiza o estado da conversa -- e, se o caminho terminou num Encerrar ou
+                    // num Passar para atendente, fecha/entrega a conversa ja nesta transacao.
                     estadoAtual.EtapaAtualId = proximaEtapa.Id;
                     estadoAtual.DataAtualizacao = DateTime.Now;
+                    AplicarFimDoFlow(estadoAtual, proximaEtapa, resultado);
                     await _unitOfWork.ConversationState.Atualizar(estadoAtual);
 
                     resultado.Sucesso = true;
@@ -506,6 +529,11 @@ namespace ProjetoMetaMensagem.Servico.Flow
             {
                 if (atual.NomeEtapa == "Capturar Input") break;
 
+                // Encerrar/Passar para atendente sao o fim do caminho. Flows criados antes desta
+                // correcao tem essas etapas ligadas a etapa seguinte (a de OUTRO caminho), e seguir
+                // a ligacao mandava ao cliente a mensagem do botao que ele nao tocou.
+                if (FlowEtapa.TerminaOFlow(atual.NomeEtapa)) break;
+
                 var proxima = await _unitOfWork.Flow.ObterProximaEtapa(atual.Id, "Avancar");
                 if (proxima == null) break;
 
@@ -523,6 +551,23 @@ namespace ProjetoMetaMensagem.Servico.Flow
             return atual;
         }
 
+        // Chamado depois do encadeamento, com a etapa onde a conversa parou nesta mensagem.
+        private void AplicarFimDoFlow(ConversationState estado, FlowEtapa etapaFinal, FlowOrchestrationResult resultado)
+        {
+            if (etapaFinal.NomeEtapa == FlowEtapa.TipoEncerrar)
+            {
+                estado.Finalizado = true;
+                resultado.FlowFinalizado = true;
+            }
+            else if (etapaFinal.NomeEtapa == FlowEtapa.TipoPassarParaAtendente)
+            {
+                estado.AguardandoAtendente = true;
+                _logger.LogInformation(
+                    "Conversa do contato {ContatoId} entregue a um atendente pela etapa {EtapaId} do flow {FlowId}",
+                    estado.ContatoId, etapaFinal.Id, estado.FlowId);
+            }
+        }
+
         // "prefixo" so e usado ao REPERGUNTAR uma etapa que o cliente respondeu fora do
         // esperado: entra antes do texto original ("Nao entendi... " + a pergunta de novo).
         private async Task ExecutarEtapa(FlowEtapa etapa, string? variaveisJson, ConversationState? estadoAtual, Guid empresaId, string celular, string? phoneNumberIdOrigem = null, string? prefixo = null)
@@ -531,7 +576,10 @@ namespace ProjetoMetaMensagem.Servico.Flow
             // etapa ("Qual seu nome?") e ela simplesmente nunca era enviada -- so etapa do tipo
             // "Mensagem" falava com o cliente. Na pratica, um flow que fazia pergunta na etapa de
             // captura ficava mudo esperando resposta de uma pergunta que ninguem tinha feito.
-            var enviaTexto = etapa.NomeEtapa == "Mensagem" || etapa.NomeEtapa == "Capturar Input";
+            // "Passar para atendente" pode ter um aviso ("Já chamo alguém da equipe") enviado
+            // antes de a conversa ir para a pessoa; sem texto, entrega em silencio.
+            var enviaTexto = etapa.NomeEtapa == "Mensagem" || etapa.NomeEtapa == "Capturar Input"
+                || etapa.NomeEtapa == FlowEtapa.TipoPassarParaAtendente;
 
             if (enviaTexto && !string.IsNullOrEmpty(etapa.ConteudoLivre))
             {

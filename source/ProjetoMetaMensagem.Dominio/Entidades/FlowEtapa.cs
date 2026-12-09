@@ -36,5 +36,16 @@ namespace ProjetoMetaMensagem.Dominio.Entidades
         // vez de seguir por ProximaEtapaId. E a unica ramificacao do motor -- so duas saidas,
         // porque a etapa tambem so oferece dois botoes. NULL = etapa segue linear como antes.
         public Guid? ProximaEtapaIdB { get; set; }
+
+        // Etapas que TERMINAM o flow. Nada vem depois delas: o encadeamento para ali, a criacao e
+        // a edicao do flow nao as ligam a etapa seguinte, e a conversa sai do bot na hora.
+        //  - Encerrar: a conversa e finalizada; a proxima mensagem do cliente abre conversa nova.
+        //  - Passar para atendente: a conversa fica "aguardando atendente" nos Chats e o bot nao
+        //    responde mais ate alguem assumir/devolver. Pode ter texto (enviado antes de entregar).
+        public const string TipoEncerrar = "Encerrar";
+        public const string TipoPassarParaAtendente = "Passar para atendente";
+
+        public static bool TerminaOFlow(string? nomeEtapa) =>
+            nomeEtapa == TipoEncerrar || nomeEtapa == TipoPassarParaAtendente;
     }
 }
