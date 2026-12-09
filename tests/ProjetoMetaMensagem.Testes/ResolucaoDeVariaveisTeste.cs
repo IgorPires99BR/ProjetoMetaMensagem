@@ -234,8 +234,32 @@ public class ResolucaoDeVariaveisTeste
         Assert.Equal(new[] { "Maria Souza", "Setembro" }, comando.ParametrosBodyDe("5511111111111", ana.Id.ToString()));
     }
 
+    // Cobranca em atraso: no envio de outubro a mensagem fala do vencimento de setembro.
+    [Theory]
+    [InlineData(2026, 10, 5, 20, "20/09/2026")]
+    [InlineData(2026, 1, 15, 10, "10/12/2025")]
+    [InlineData(2026, 3, 31, 31, "28/02/2026")]
+    [InlineData(2026, 10, 5, 31, "30/09/2026")]
+    public void Data_de_vencimento_do_mes_anterior_aplica_o_dia_do_contato_ao_mes_passado(
+        int ano, int mes, int dia, int diaVencimento, string esperado)
+    {
+        var variavel = new AgendamentoVariavelDto { Origem = ResolvedorDeVariaveis.DataVencimentoMesAnterior };
+        var contato = ContatoDeExemplo(diaVencimento, 405m);
+
+        Assert.True(ResolvedorDeVariaveis.DependeDoContato(variavel, SemParametros));
+        Assert.Equal(esperado, ResolvedorDeVariaveis.Resolver(variavel, contato, SemParametros, new DateTime(ano, mes, dia)));
+    }
+
+    [Fact]
+    public void Data_de_vencimento_do_mes_anterior_fica_vazia_sem_dia_de_vencimento()
+    {
+        var variavel = new AgendamentoVariavelDto { Origem = ResolvedorDeVariaveis.DataVencimentoMesAnterior };
+        Assert.Equal(string.Empty, ResolvedorDeVariaveis.Resolver(variavel, ContatoDeExemplo(diaVencimento: null), SemParametros, Setembro2026));
+    }
+
     [Theory]
     [InlineData("mesAtual", true)]
+    [InlineData("dataVencimentoMesAnterior", true)]
     [InlineData("fixo", true)]
     [InlineData("parametro", true)]
     [InlineData("valorFatura", true)]

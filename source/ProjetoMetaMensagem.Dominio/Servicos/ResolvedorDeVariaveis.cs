@@ -26,6 +26,8 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         public const string DiaVencimento = "diaVencimento";
         // Data completa do vencimento no mes de referencia (ex: dia 20 em setembro -> 20/09/2026).
         public const string DataVencimento = "dataVencimento";
+        // Mesmo dia, um mes antes (ex: envio em outubro -> 20/09/2026): pra cobrar fatura em atraso.
+        public const string DataVencimentoMesAnterior = "dataVencimentoMesAnterior";
         public const string TaxaJuros = "taxaJuros";
         public const string TaxaJurosMensal = "taxaJurosMensal";
         // Fatura + multa + juros do dia (CalculoCobrancaPix) -- o mesmo valor do Pix gerado.
@@ -40,7 +42,7 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
 
         public static readonly string[] CamposDoContato =
         {
-            Nome, NomeCliente, Telefone, ValorFatura, DiaVencimento, DataVencimento, TaxaJuros, TaxaJurosMensal,
+            Nome, NomeCliente, Telefone, ValorFatura, DiaVencimento, DataVencimento, DataVencimentoMesAnterior, TaxaJuros, TaxaJurosMensal,
             ValorAtualizado, PixCopiaECola, LinkPagamento
         };
 
@@ -129,6 +131,9 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                 ValorFatura => contato.ValorFatura.HasValue ? $"R$ {contato.ValorFatura.Value.ToString("N2", Brasil)}" : string.Empty,
                 DiaVencimento => contato.DiaVencimento?.ToString() ?? string.Empty,
                 DataVencimento => DataDeVencimento(contato.DiaVencimento, hoje),
+                // AddMonths cuida da virada de ano (janeiro -> dezembro anterior); o dia 31 cai no
+                // ultimo dia do mes anterior pelo mesmo clamp do DataVencimento.
+                DataVencimentoMesAnterior => DataDeVencimento(contato.DiaVencimento, hoje.AddMonths(-1)),
                 TaxaJuros => contato.TaxaJuros?.ToString("N2", Brasil) ?? string.Empty,
                 TaxaJurosMensal => contato.TaxaJurosMensal?.ToString("N2", Brasil) ?? string.Empty,
                 ValorAtualizado => FormatarValorAtualizado(contato, hoje),
