@@ -46,8 +46,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemMeta
 
                 var token = await _unitOfWork.Empresa.ObterMetaAccessToken(command.EmpresaId);
                 var phoneNumberId = await _unitOfWork.Empresa.ObterPhoneNumberId(command.EmpresaId);
+                var ultimoRemetente = await _unitOfWork.MensagemRecebida.ObterUltimoTelefoneRemetente(command.EmpresaId, command.ContatoId);
+                var destino = Helpers.TelefoneHelper.DestinoDaResposta(command.Celular, ultimoRemetente);
 
-                var wamid = await _whatsappService.EnviarTextoLivreAsync(command.Celular, command.textoMensagem, token, phoneNumberId);
+                var wamid = await _whatsappService.EnviarTextoLivreAsync(destino, command.textoMensagem, token, phoneNumberId);
 
                 // Registra historico do disparo
                 var historico = new HistoricoDisparo

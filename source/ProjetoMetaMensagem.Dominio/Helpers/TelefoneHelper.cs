@@ -44,5 +44,17 @@ namespace ProjetoMetaMensagem.Dominio.Helpers
 
             return formas.SelectMany(f => new[] { f, "55" + f }).Append(digitos).Distinct().ToList();
         }
+
+        // Para onde mandar uma resposta livre (Chat). A janela de 24h da Meta e do numero que o
+        // cliente usou para escrever (o wa_id, que em celular antigo vem sem o 9). Mandar texto
+        // livre para a forma com o 9 da erro 131047 mesmo com o cliente tendo acabado de
+        // escrever; template passa porque a Meta converte. Usa o remetente so se for o mesmo
+        // numero do cadastro (com ou sem o 9).
+        public static string DestinoDaResposta(string celularCadastro, string? ultimoRemetente)
+        {
+            var remetente = new string((ultimoRemetente ?? string.Empty).Where(char.IsDigit).ToArray());
+            if (remetente.Length == 0 || string.IsNullOrWhiteSpace(celularCadastro)) return celularCadastro;
+            return VariantesParaBusca(celularCadastro).Contains(remetente) ? remetente : celularCadastro;
+        }
     }
 }

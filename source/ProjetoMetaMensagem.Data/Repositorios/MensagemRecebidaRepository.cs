@@ -45,6 +45,18 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                                  = (SELECT REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(c.Telefone, '+', ''), ' ', ''), '-', ''), '(', ''), ')', '')
                                     FROM Contato c WHERE c.Id = @ContatoId) ) )";
 
+        // Numero com que o cliente escreveu por ultimo (wa_id da Meta): e para ele que a
+        // resposta livre tem de ir. Ver TelefoneHelper.DestinoDaResposta.
+        public async Task<string?> ObterUltimoTelefoneRemetente(Guid empresaId, Guid contatoId)
+        {
+            var sql = $@"
+                SELECT TOP 1 m.TelefoneRemetente FROM MensagemRecebida m
+                {FiltroDaConversa}
+                ORDER BY m.DataRecebimento DESC";
+
+            return await _session.Connection.QueryFirstOrDefaultAsync<string>(sql, new { EmpresaId = empresaId, ContatoId = contatoId }, transaction: _session.Transaction);
+        }
+
         public async Task<List<MensagemRecebida>> ListarPorContato(Guid empresaId, Guid contatoId)
         {
             var sql = $@"

@@ -6,6 +6,7 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
     {
         Task Incluir(MensagemRecebida mensagem);
         Task<List<MensagemRecebida>> ListarPorEmpresa(Guid empresaId);
+        Task<string?> ObterUltimoTelefoneRemetente(Guid empresaId, Guid contatoId);
         Task<List<MensagemRecebida>> ListarPorContato(Guid empresaId, Guid contatoId);
         Task<List<MensagemRecebida>> ListarPorContatoPaginado(Guid empresaId, Guid contatoId, int pagina, int tamanhoPagina);
         Task MarcarComoLida(Guid id);

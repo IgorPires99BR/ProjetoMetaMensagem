@@ -42,9 +42,11 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMidiaMeta
 
                 var token = await _unitOfWork.Empresa.ObterMetaAccessToken(command.EmpresaId);
                 var phoneNumberId = await _unitOfWork.Empresa.ObterPhoneNumberId(command.EmpresaId);
+                var ultimoRemetente = await _unitOfWork.MensagemRecebida.ObterUltimoTelefoneRemetente(command.EmpresaId, command.ContatoId);
+                var destino = Helpers.TelefoneHelper.DestinoDaResposta(command.Celular, ultimoRemetente);
 
                 var (wamid, mediaId) = await _whatsappService.EnviarMidiaAsync(
-                    command.Celular, command.Arquivo, command.MimeType, command.TipoMidia, token, phoneNumberId);
+                    destino, command.Arquivo, command.MimeType, command.TipoMidia, token, phoneNumberId);
 
                 var historico = new HistoricoDisparo
                 {
