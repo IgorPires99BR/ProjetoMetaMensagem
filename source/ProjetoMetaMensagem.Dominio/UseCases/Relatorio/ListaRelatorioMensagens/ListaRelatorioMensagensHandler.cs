@@ -36,7 +36,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Relatorio.ListaRelatorioMensagens
             try
             {
                 var mensagens = await _unitOfWork.Relatorio.ListarMensagens(
-                    command.EmpresaId, command.DataInicio, command.DataFim, command.Pagina, command.TamanhoPagina);
+                    command.EmpresaIdSolicitante, command.DataInicio, command.DataFim, command.Situacao, command.Pagina, command.TamanhoPagina);
 
                 // Mesmo tratamento do chat: o historico antigo guarda o payload do template em
                 // JSON, e sem formatar o relatorio exibia {"ParametrosBody":...} na coluna de

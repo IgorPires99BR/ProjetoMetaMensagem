@@ -44,8 +44,8 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
         Task<IEnumerable<CobrancaCliente>> ObterEmAtraso(Guid? empresaIdSolicitante, DateTime hoje);
 
         // Ativas e em aberto destes contatos, com vencimento em [vencimentoDe, vencimentoAte): o
-        // link que a mensagem reenvia sem abrir outra cobranca.
+        // link que a mensagem reenvia sem abrir outra cobranca. Datas nulas = sem limite (ultima em aberto).
         Task<IEnumerable<CobrancaCliente>> ObterEmAbertoDosContatos(Guid empresaId, IEnumerable<Guid> contatoIds,
-            DateTime vencimentoDe, DateTime vencimentoAte);
+            DateTime? vencimentoDe, DateTime? vencimentoAte);
     }
 }

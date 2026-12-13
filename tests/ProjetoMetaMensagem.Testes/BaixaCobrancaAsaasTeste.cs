@@ -698,6 +698,38 @@ public class BaixaCobrancaAsaasTeste
         Assert.Equal(new[] { "R$ 512,50" }, comando.ParametrosBodyDoDestinatario(0));
     }
 
+    // Botao "Pagar" da tela de Disparos pela ultima cobranca em aberto: o sufixo e o Txid dela,
+    // de qualquer mes, sem abrir outra.
+    [Fact]
+    public async Task Botao_da_ultima_cobranca_em_aberto_leva_o_txid_da_cobranca_existente()
+    {
+        var cenario = CobrancaEmAberto(pixExpiraEm: new DateTime(2026, 11, 4, 23, 59, 59));
+        cenario.Cobranca.DataVencimento = new DateTime(2026, 6, 20);
+        var comando = cenario.Comando(ResolvedorDeVariaveis.NomeCliente);
+        comando.ParametrosButton = new List<string> { ResolvedorDeVariaveis.MarcadorBotaoUltimaCobrancaEmAberto };
+
+        var falhas = await cenario.Preparador.AplicarCobrancasEmAbertoAsync(comando, null, cenario.Agora);
+
+        Assert.Empty(falhas);
+        Assert.Empty(cenario.Pix.Criadas);
+        Assert.Equal(new[] { cenario.Cobranca.Txid }, comando.ParametrosButtonDoDestinatario(0));
+        Assert.Equal(new[] { "Maria Souza" }, comando.ParametrosBodyDoDestinatario(0));
+    }
+
+    [Fact]
+    public async Task Botao_da_ultima_cobranca_tira_do_envio_quem_nao_tem_cobranca_em_aberto()
+    {
+        var cenario = CobrancaEmAberto(pixExpiraEm: new DateTime(2026, 11, 4, 23, 59, 59));
+        cenario.Cobranca.Status = StatusCobrancaCliente.Paga;
+        var comando = cenario.Comando();
+        comando.ParametrosButton = new List<string> { ResolvedorDeVariaveis.MarcadorBotaoUltimaCobrancaEmAberto };
+
+        var falhas = await cenario.Preparador.AplicarCobrancasEmAbertoAsync(comando, null, cenario.Agora);
+
+        Assert.Empty(comando.Telefones);
+        Assert.Contains("não tem cobrança em aberto", Assert.Single(falhas).Erro);
+    }
+
     private record CenarioCobrancaEmAberto(PreparadorCobrancaPix Preparador, PixFalso Pix, CobrancaRepositorioFalso Repositorio,
                                            CobrancaCliente Cobranca, Contato Contato, DateTime Agora)
     {
@@ -1081,10 +1113,11 @@ public class BaixaCobrancaAsaasTeste
         public Task<int> MarcarVencida(Guid id) => throw new NotSupportedException();
         public Task<IEnumerable<CobrancaCliente>> ObterEmAtraso(Guid? empresaIdSolicitante, DateTime hoje) => throw new NotSupportedException();
 
-        public Task<IEnumerable<CobrancaCliente>> ObterEmAbertoDosContatos(Guid empresaId, IEnumerable<Guid> contatoIds, DateTime vencimentoDe, DateTime vencimentoAte) =>
+        public Task<IEnumerable<CobrancaCliente>> ObterEmAbertoDosContatos(Guid empresaId, IEnumerable<Guid> contatoIds, DateTime? vencimentoDe, DateTime? vencimentoAte) =>
             Task.FromResult<IEnumerable<CobrancaCliente>>(
                 contatoIds.Contains(_cobranca.ContatoId) && _cobranca.Ativo && StatusCobrancaCliente.EmAberto(_cobranca.Status)
-                && _cobranca.DataVencimento >= vencimentoDe && _cobranca.DataVencimento < vencimentoAte
+                && (vencimentoDe == null || _cobranca.DataVencimento >= vencimentoDe)
+                && (vencimentoAte == null || _cobranca.DataVencimento < vencimentoAte)
                     ? new[] { _cobranca }
                     : Array.Empty<CobrancaCliente>());
 

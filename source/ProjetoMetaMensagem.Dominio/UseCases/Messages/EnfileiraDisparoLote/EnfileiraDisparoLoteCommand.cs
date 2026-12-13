@@ -23,6 +23,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
         public string? ParametroHeaderMediaUrl { get; set; }
         public List<string> ParametrosButton { get; set; } = new();
 
+        // Nulo/"fixo" = ParametrosButton como veio. "ultimaCobrancaEmAberto" = cada contato recebe no
+        // botao a pagina do Pix da cobranca em aberto mais recente dele, sem abrir outra.
+        public string? OrigemBotao { get; set; }
+
         // Gerada pela tela a cada pedido de envio; repetir o POST devolve o mesmo lote.
         public Guid ChaveIdempotencia { get; set; }
     }

@@ -1,4 +1,7 @@
 using FluentValidation;
+using ProjetoMetaMensagem.Dominio.Interfaces.Repositorios;
+using System;
+using System.Linq;
 
 namespace ProjetoMetaMensagem.Dominio.UseCases.Relatorio.ListaRelatorioMensagens
 {
@@ -6,8 +9,12 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Relatorio.ListaRelatorioMensagens
     {
         public ListaRelatorioMensagensValidator()
         {
-            RuleFor(x => x.EmpresaId)
-                .NotEmpty().WithMessage("Não foi possível identificar a empresa.");
+            RuleFor(x => x.EmpresaIdSolicitante)
+                .NotEqual(Guid.Empty).WithMessage("Não foi possível identificar a empresa.");
+
+            RuleFor(x => x.Situacao)
+                .Must(s => string.IsNullOrEmpty(s) || SituacaoRelatorioMensagem.Todas.Contains(s))
+                .WithMessage("Filtro de situação inválido.");
 
             RuleFor(x => x.Pagina)
                 .GreaterThanOrEqualTo(0).WithMessage("A página não pode ser negativa.");

@@ -63,7 +63,7 @@ namespace ProjetoMetaMensagem.Data.Repositorios
         }
 
         public async Task<IEnumerable<CobrancaCliente>> ObterEmAbertoDosContatos(Guid empresaId, IEnumerable<Guid> contatoIds,
-            DateTime vencimentoDe, DateTime vencimentoAte)
+            DateTime? vencimentoDe, DateTime? vencimentoAte)
         {
             var sql = @"
                 SELECT * FROM CobrancaCliente
@@ -71,10 +71,11 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                   AND ContatoId IN @ContatoIds
                   AND Ativo = 1
                   AND Status IN ('PENDENTE', 'VENCIDA')
-                  AND DataVencimento >= @VencimentoDe AND DataVencimento < @VencimentoAte";
+                  AND (@VencimentoDe IS NULL OR DataVencimento >= @VencimentoDe)
+                  AND (@VencimentoAte IS NULL OR DataVencimento < @VencimentoAte)";
 
             return await _session.Connection.QueryAsync<CobrancaCliente>(sql,
-                new { EmpresaId = empresaId, ContatoIds = contatoIds, VencimentoDe = vencimentoDe.Date, VencimentoAte = vencimentoAte.Date },
+                new { EmpresaId = empresaId, ContatoIds = contatoIds, VencimentoDe = vencimentoDe?.Date, VencimentoAte = vencimentoAte?.Date },
                 transaction: _session.Transaction);
         }
 

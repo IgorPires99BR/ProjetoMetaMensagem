@@ -21,6 +21,27 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
         // Nome de quem enviou pelo Disparador ou pelo Chat manual; "SISTEMA" nos envios
         // automaticos (agendamento, flow, gatilho). Nulo na mensagem recebida.
         public string? Usuario { get; set; }
+
+        // O admin da plataforma ve o historico de todas as empresas na mesma lista.
+        public string? NomeEmpresa { get; set; }
+        // Contato do outro lado da conversa (destino na enviada, remetente na recebida).
+        public string? NomeContato { get; set; }
+    }
+
+    // Filtro de situacao do relatorio de mensagens. StatusEntrega comeca nulo (aceita pela Meta) e o
+    // webhook troca por sent/delivered/read/failed; envio incerto da fila fica nulo com MotivoFalha.
+    public static class SituacaoRelatorioMensagem
+    {
+        public const string Enviadas = "ENVIADAS";
+        public const string Recebidas = "RECEBIDAS";
+        public const string ComErro = "ERRO";
+        public const string Incertas = "INCERTAS";
+        public const string AguardandoEntrega = "AGUARDANDO";
+        // Lida tambem foi entregue: o webhook sobrescreve delivered com read.
+        public const string Entregues = "ENTREGUES";
+        public const string Lidas = "LIDAS";
+
+        public static readonly string[] Todas = { Enviadas, Recebidas, ComErro, Incertas, AguardandoEntrega, Entregues, Lidas };
     }
 
     public class GastoEmpresaMesDto
@@ -52,7 +73,9 @@ namespace ProjetoMetaMensagem.Dominio.Interfaces.Repositorios
 
     public interface IRelatorioRepository
     {
-        Task<List<RelatorioMensagemDto>> ListarMensagens(Guid empresaId, DateTime? dataInicio, DateTime? dataFim, int pagina, int tamanhoPagina);
+        // empresaId nulo = todas as empresas (admin da plataforma). situacao: ver SituacaoRelatorioMensagem; nula = todas.
+        Task<List<RelatorioMensagemDto>> ListarMensagens(Guid? empresaId, DateTime? dataInicio, DateTime? dataFim, string? situacao,
+            int pagina, int tamanhoPagina);
 
         // EmpresaId nulo = todas as empresas (uso restrito a admin, checado no handler).
         Task<List<GastoEmpresaMesDto>> ListarGastoPorEmpresaMes(Guid? empresaId, DateTime? dataInicio, DateTime? dataFim);

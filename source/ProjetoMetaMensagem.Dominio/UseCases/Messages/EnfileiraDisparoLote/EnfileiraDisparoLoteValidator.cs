@@ -1,4 +1,5 @@
 using FluentValidation;
+using ProjetoMetaMensagem.Dominio.Servicos;
 using System;
 
 namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
@@ -16,6 +17,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
                 .Must(url => Uri.TryCreate(url, UriKind.Absolute, out _))
                 .WithMessage("Informe um link válido para a mídia do cabeçalho.")
                 .When(x => !string.IsNullOrEmpty(x.ParametroHeaderMediaUrl));
+
+            RuleFor(x => x.OrigemBotao)
+                .Must(o => string.IsNullOrEmpty(o) || o == "fixo" || o == ResolvedorDeVariaveis.BotaoUltimaCobrancaEmAberto)
+                .WithMessage("Origem do link do botão inválida.");
         }
     }
 }

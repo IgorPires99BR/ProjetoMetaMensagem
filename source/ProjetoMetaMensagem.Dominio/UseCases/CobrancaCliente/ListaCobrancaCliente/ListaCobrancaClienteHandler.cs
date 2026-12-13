@@ -51,8 +51,11 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.CobrancaCliente.ListaCobrancaClie
                 // qualifica todo uso de Contato.
                 var contatoPorId = new Dictionary<Guid, Entidades.Contato>();
                 var empresasComRecorrencia = new HashSet<Guid>();
+                var nomeDaEmpresa = new Dictionary<Guid, string?>();
                 foreach (var grupo in cobrancas.GroupBy(c => c.EmpresaId))
                 {
+                    nomeDaEmpresa[grupo.Key] = (await _unitOfWork.Empresa.ObterPorId(grupo.Key))?.Nome;
+
                     var contatos = await _unitOfWork.Contato.ObterPorIds(grupo.Key, grupo.Select(c => c.ContatoId).Distinct());
                     foreach (var contato in contatos)
                         contatoPorId[contato.Id] = contato;
@@ -70,7 +73,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.CobrancaCliente.ListaCobrancaClie
                             return new CobrancaClienteResumo(c, contato?.NomeCliente, contato?.NomeContato, contato?.Telefone,
                                 c.Txid != null ? _pix.LinkPagamento(c.Txid) : null)
                             {
-                                RecorrenciaDisponivel = empresasComRecorrencia.Contains(c.EmpresaId)
+                                RecorrenciaDisponivel = empresasComRecorrencia.Contains(c.EmpresaId),
+                                NomeEmpresa = nomeDaEmpresa.GetValueOrDefault(c.EmpresaId)
                             };
                         })
                         .ToList()

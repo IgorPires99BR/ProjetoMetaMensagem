@@ -26,17 +26,21 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Relatorio
             _logger = logger;
         }
 
-        // GET /api/relatorio/mensagens/{empresaId}?dataInicio=&dataFim=&pagina=&tamanho=
+        // GET /api/relatorio/mensagens?dataInicio=&dataFim=&situacao=&pagina=&tamanho=
+        // A rota com {empresaId} fica para a tela antiga ainda em cache; o id dela e ignorado,
+        // a empresa vem do token.
+        [HttpGet("api/relatorio/mensagens")]
         [HttpGet("api/relatorio/mensagens/{empresaId}")]
-        public async Task<IActionResult> Mensagens(Guid empresaId, DateTime? dataInicio, DateTime? dataFim, int pagina = 0, int tamanho = 50)
+        public async Task<IActionResult> Mensagens(DateTime? dataInicio, DateTime? dataFim, string? situacao, int pagina = 0, int tamanho = 50)
         {
             try
             {
                 var command = new ListaRelatorioMensagensCommand
                 {
-                    EmpresaId = empresaId,
+                    EmpresaIdSolicitante = this.EmpresaDoEscopo(),
                     DataInicio = dataInicio,
                     DataFim = dataFim,
+                    Situacao = situacao,
                     Pagina = pagina,
                     TamanhoPagina = tamanho
                 };

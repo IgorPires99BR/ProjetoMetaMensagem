@@ -19,11 +19,14 @@ namespace ProjetoMetaMensagem.Data.Repositorios
 
         // UNION ALL entre HistoricoDisparo (enviadas) e MensagemRecebida (recebidas), pra dar
         // uma visão única da conversa de cada empresa com os números de origem/destino de cada lado.
-        public async Task<List<RelatorioMensagemDto>> ListarMensagens(Guid empresaId, DateTime? dataInicio, DateTime? dataFim, int pagina, int tamanhoPagina)
+        public async Task<List<RelatorioMensagemDto>> ListarMensagens(Guid? empresaId, DateTime? dataInicio, DateTime? dataFim, string? situacao,
+            int pagina, int tamanhoPagina)
         {
             var sql = @"
                 SELECT
                     'Enviada' AS Direcao,
+                    e.Nome AS NomeEmpresa,
+                    ISNULL(c.NomeCliente, c.NomeContato) AS NomeContato,
                     e.Telefone AS NumeroOrigem,
                     ISNULL(c.Telefone, '') AS NumeroDestino,
                     h.Conteudo AS Conteudo,
@@ -42,14 +45,24 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 INNER JOIN Empresa e ON e.Id = h.EmpresaId
                 LEFT JOIN Contato c ON c.Id = h.ContatoId
                 LEFT JOIN Usuario u ON u.Id = h.UsuarioId
-                WHERE h.EmpresaId = @EmpresaId
+                WHERE (@EmpresaId IS NULL OR h.EmpresaId = @EmpresaId)
                   AND (@DataInicio IS NULL OR h.DataEnvio >= @DataInicio)
                   AND (@DataFim IS NULL OR h.DataEnvio <= @DataFim)
+                  AND (
+                      @Situacao IS NULL OR @Situacao = @Enviadas
+                      OR (@Situacao = @ComErro AND h.StatusEntrega = 'failed')
+                      OR (@Situacao = @Incertas AND h.StatusEntrega IS NULL AND h.MotivoFalha IS NOT NULL)
+                      OR (@Situacao = @Aguardando AND ((h.StatusEntrega IS NULL AND h.MotivoFalha IS NULL) OR h.StatusEntrega = 'sent'))
+                      OR (@Situacao = @Entregues AND h.StatusEntrega IN ('delivered', 'read'))
+                      OR (@Situacao = @Lidas AND h.StatusEntrega = 'read')
+                  )
 
                 UNION ALL
 
                 SELECT
                     'Recebida' AS Direcao,
+                    e.Nome AS NomeEmpresa,
+                    ISNULL(c.NomeCliente, c.NomeContato) AS NomeContato,
                     ISNULL(m.TelefoneRemetente, '') AS NumeroOrigem,
                     e.Telefone AS NumeroDestino,
                     m.Conteudo AS Conteudo,
@@ -60,9 +73,11 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                     NULL AS Usuario
                 FROM MensagemRecebida m
                 INNER JOIN Empresa e ON e.Id = m.EmpresaId
-                WHERE m.EmpresaId = @EmpresaId
+                LEFT JOIN Contato c ON c.Id = m.ContatoId
+                WHERE (@EmpresaId IS NULL OR m.EmpresaId = @EmpresaId)
                   AND (@DataInicio IS NULL OR m.DataRecebimento >= @DataInicio)
                   AND (@DataFim IS NULL OR m.DataRecebimento <= @DataFim)
+                  AND (@Situacao IS NULL OR @Situacao = @Recebidas)
 
                 ORDER BY DataHora DESC
                 OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY";
@@ -78,7 +93,15 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 Skip = pagina * tamanhoPagina,
                 Take = tamanhoPagina,
                 OrigemDisparador = OrigemDisparo.DisparadorDeMensagem,
-                OrigemChat = OrigemDisparo.ChatManual
+                OrigemChat = OrigemDisparo.ChatManual,
+                Situacao = string.IsNullOrEmpty(situacao) ? null : situacao,
+                SituacaoRelatorioMensagem.Enviadas,
+                SituacaoRelatorioMensagem.Recebidas,
+                SituacaoRelatorioMensagem.ComErro,
+                SituacaoRelatorioMensagem.Incertas,
+                Aguardando = SituacaoRelatorioMensagem.AguardandoEntrega,
+                SituacaoRelatorioMensagem.Entregues,
+                SituacaoRelatorioMensagem.Lidas
             };
 
             var resultado = await _session.Connection.QueryAsync<RelatorioMensagemDto>(sql, parametros, transaction: _session.Transaction);

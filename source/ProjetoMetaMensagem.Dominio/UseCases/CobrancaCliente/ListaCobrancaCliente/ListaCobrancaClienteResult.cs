@@ -90,5 +90,8 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.CobrancaCliente.ListaCobrancaClie
         public string? NomeCliente { get; set; }
         public string? NomeContato { get; set; }
         public string? Telefone { get; set; }
+
+        // Quem emitiu a cobranca: o admin da plataforma ve varias empresas na mesma lista.
+        public string? NomeEmpresa { get; set; }
     }
 }

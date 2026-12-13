@@ -63,7 +63,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
                     ChaveIdempotencia = command.ChaveIdempotencia,
                     VariaveisJson = JsonConvert.SerializeObject(command.Variaveis ?? new()),
                     ParametroHeaderMediaUrl = string.IsNullOrWhiteSpace(command.ParametroHeaderMediaUrl) ? null : command.ParametroHeaderMediaUrl,
-                    ParametrosButtonJson = JsonConvert.SerializeObject(command.ParametrosButton ?? new()),
+                    // O Txid de cada contato so e conhecido no processamento: o lote guarda o marcador.
+                    ParametrosButtonJson = JsonConvert.SerializeObject(BotaoDaUltimaCobranca(command)
+                        ? new List<string> { ResolvedorDeVariaveis.MarcadorBotaoUltimaCobrancaEmAberto }
+                        : command.ParametrosButton ?? new()),
                     DataCriacao = HorarioBrasilia.Agora(),
                     UsuarioId = command.UsuarioIdSolicitante
                 };
@@ -94,6 +97,9 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
             return response;
         }
 
+        private static bool BotaoDaUltimaCobranca(EnfileiraDisparoLoteCommand command) =>
+            command.OrigemBotao == ResolvedorDeVariaveis.BotaoUltimaCobrancaEmAberto;
+
         // Tudo que da para recusar antes de aceitar o lote: depois daqui o erro vira falha por contato.
         private async Task<string?> ValidarAsync(EnfileiraDisparoLoteCommand command)
         {
@@ -102,6 +108,14 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnfileiraDisparoLote
             if (!template.Ativo) return "Este modelo foi inativado. Reative em Templates para enviar.";
             if (template.Status == null || !template.Status.StartsWith("APPROVED", StringComparison.OrdinalIgnoreCase))
                 return "Este modelo ainda não foi aprovado pela Meta.";
+
+            if (BotaoDaUltimaCobranca(command))
+            {
+                if (!PixNoTemplate.TemBotaoUrlDinamico(template))
+                    return "Este modelo não tem botão com link variável para levar a cobrança.";
+                if (template.GeraCobranca)
+                    return "Este modelo abre uma cobrança nova a cada envio; para mandar a cobrança que o cliente já tem, use um modelo sem \"Gera cobrança\".";
+            }
 
             var variaveis = command.Variaveis ?? new();
             var origemInvalida = variaveis.FirstOrDefault(v => !ResolvedorDeVariaveis.OrigemValida(v.Origem));

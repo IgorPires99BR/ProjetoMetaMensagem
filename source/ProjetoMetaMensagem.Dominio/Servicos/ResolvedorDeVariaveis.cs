@@ -51,6 +51,11 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         public const string MarcadorLinkCobrancaMesAnterior = "\u0001LINK_COBRANCA_MES_ANTERIOR\u0001";
         public const string MarcadorValorMesAnterior = "\u0001VALOR_MES_ANTERIOR\u0001";
 
+        // Botao de URL (pagina do Pix) com a cobranca em aberto mais recente de cada contato, de
+        // qualquer mes. A tela pede com OrigemBotao; o lote guarda o marcador no lugar do sufixo.
+        public const string BotaoUltimaCobrancaEmAberto = "ultimaCobrancaEmAberto";
+        public const string MarcadorBotaoUltimaCobrancaEmAberto = "\u0001BOTAO_ULTIMA_COBRANCA_EM_ABERTO\u0001";
+
         public static bool EhMarcadorDeCobrancaEmAberto(string? valor) =>
             valor == MarcadorLinkCobrancaMesAtual || valor == MarcadorLinkCobrancaMesAnterior || valor == MarcadorValorMesAnterior;
 

@@ -83,8 +83,8 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         List<ResultadoEnvioTemplate> AplicarNoLote(EnviarMensagemTemplateMetaLoteCommand command, Template? template, Dictionary<Guid, CobrancaPreparada>? preparadas);
 
         // Troca os marcadores de cobranca em aberto (link do mes atual/passado e valor do mes
-        // passado) pelos da cobranca que cada contato ja tem, sem abrir outra. Tira da lista quem
-        // nao tem a cobranca pedida e devolve essas falhas. Roda antes do AplicarNoLote.
+        // passado, botao da ultima em aberto) pelos da cobranca que cada contato ja tem, sem abrir
+        // outra. Tira da lista quem nao tem a cobranca pedida e devolve essas falhas. Roda antes do AplicarNoLote.
         Task<List<ResultadoEnvioTemplate>> AplicarCobrancasEmAbertoAsync(EnviarMensagemTemplateMetaLoteCommand command, Template? template, DateTime agora);
     }
 
@@ -481,7 +481,8 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             return falhas;
         }
 
-        private record CobrancaEmAbertoAplicada(List<string>? Valores, CobrancaPreparada? DoLink, string? Erro, bool ErroTransitorio);
+        private record CobrancaEmAbertoAplicada(List<string>? Valores, CobrancaPreparada? DoLink, CobrancaPreparada? DoBotao,
+            string? Erro, bool ErroTransitorio);
 
         public async Task<List<ResultadoEnvioTemplate>> AplicarCobrancasEmAbertoAsync(
             EnviarMensagemTemplateMetaLoteCommand command, Template? template, DateTime agora)
@@ -490,9 +491,12 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             var telefones = command.Telefones ?? new List<string>();
             var contatosIds = command.ContatosIds ?? new List<string>();
 
+            // Botao pela ultima cobranca: vale para todos os destinatarios, nao so os com marcador no corpo.
+            var botaoDaUltima = command.ParametrosButton?.Contains(ResolvedorDeVariaveis.MarcadorBotaoUltimaCobrancaEmAberto) ?? false;
+
             string? ContatoDe(int i) => i < contatosIds.Count ? contatosIds[i] : null;
             var comMarcador = Enumerable.Range(0, telefones.Count)
-                .Where(i => command.ParametrosBodyDoDestinatario(i).Any(ResolvedorDeVariaveis.EhMarcadorDeCobrancaEmAberto))
+                .Where(i => botaoDaUltima || command.ParametrosBodyDoDestinatario(i).Any(ResolvedorDeVariaveis.EhMarcadorDeCobrancaEmAberto))
                 .ToHashSet();
             if (comMarcador.Count == 0) return falhas;
 
@@ -510,8 +514,9 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
             {
                 foreach (var contato in await _unitOfWork.Contato.ObterPorIds(command.IdEmpresa, lote))
                     contatos[contato.Id] = contato;
-                cobrancas.AddRange(await _unitOfWork.CobrancaCliente.ObterEmAbertoDosContatos(
-                    command.IdEmpresa, lote, inicioMesAnterior, inicioMesAtual.AddMonths(1)));
+                // A ultima pode ser de qualquer mes; os marcadores por mes filtram em memoria (DoMes).
+                cobrancas.AddRange(await _unitOfWork.CobrancaCliente.ObterEmAbertoDosContatos(command.IdEmpresa, lote,
+                    botaoDaUltima ? null : inicioMesAnterior, botaoDaUltima ? null : inicioMesAtual.AddMonths(1)));
             }
 
             var botaoInformado = command.ParametrosButton?.Any(p => !string.IsNullOrWhiteSpace(p)) ?? false;
@@ -533,8 +538,8 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                     {
                         aplicada = Guid.TryParse(contatoIdTexto, out var contatoId) && contatos.TryGetValue(contatoId, out var contato)
                             ? await AplicarCobrancaEmAbertoAsync(command.ParametrosBodyDoDestinatario(i).ToList(), contato,
-                                cobrancas.Where(c => c.ContatoId == contatoId).ToList(), inicioMesAtual, agora)
-                            : new CobrancaEmAbertoAplicada(null, null, "O contato não existe mais.", false);
+                                cobrancas.Where(c => c.ContatoId == contatoId).ToList(), inicioMesAtual, agora, botaoDaUltima)
+                            : new CobrancaEmAbertoAplicada(null, null, null, "O contato não existe mais.", false);
                         if (contatoIdTexto != null) porContato[contatoIdTexto] = aplicada;
                     }
 
@@ -552,11 +557,13 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                     }
 
                     command.ParametrosBodyPorContato[contatoIdTexto!] = aplicada.Valores!;
-                    if (aplicada.DoLink is { TemPix: true } doLink)
-                    {
-                        if (preencherBotao) command.ParametrosButtonPorContato[contatoIdTexto!] = new List<string> { doLink.Cobranca.Txid! };
-                        if (preencherCabecalho) command.HeaderMediaUrlPorContato[contatoIdTexto!] = doLink.UrlQrCode!;
-                    }
+                    if (aplicada.DoBotao != null)
+                        command.ParametrosButtonPorContato[contatoIdTexto!] = new List<string> { aplicada.DoBotao.Cobranca.Txid! };
+                    else if (preencherBotao && aplicada.DoLink is { TemPix: true } doLink)
+                        command.ParametrosButtonPorContato[contatoIdTexto!] = new List<string> { doLink.Cobranca.Txid! };
+
+                    if (preencherCabecalho && (aplicada.DoLink ?? aplicada.DoBotao) is { TemPix: true } doQr)
+                        command.HeaderMediaUrlPorContato[contatoIdTexto!] = doQr.UrlQrCode!;
                 }
 
                 novosTelefones.Add(telefones[i]);
@@ -569,7 +576,8 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
         }
 
         private async Task<CobrancaEmAbertoAplicada> AplicarCobrancaEmAbertoAsync(
-            List<string> valores, Contato contato, List<CobrancaCliente> cobrancasDoContato, DateTime inicioMesAtual, DateTime agora)
+            List<string> valores, Contato contato, List<CobrancaCliente> cobrancasDoContato, DateTime inicioMesAtual, DateTime agora,
+            bool botaoDaUltima)
         {
             // Mais de uma no mesmo mes (reenvio de template que gera cobranca): vale a mais recente.
             CobrancaCliente? DoMes(DateTime inicio) => cobrancasDoContato
@@ -580,6 +588,22 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
 
             var preparadas = new Dictionary<Guid, CobrancaPreparada>();
             CobrancaPreparada? doLink = null;
+            CobrancaPreparada? doBotao = null;
+
+            // Pix antes dos valores, como os links: renovar recalcula o ValorCobrado.
+            if (botaoDaUltima)
+            {
+                var ultima = cobrancasDoContato
+                    .OrderByDescending(c => c.DataVencimento)
+                    .ThenByDescending(c => c.DataCriacao)
+                    .FirstOrDefault();
+                if (ultima == null)
+                    return new(null, null, null, "O contato não tem cobrança em aberto para o botão de pagamento.", false);
+
+                doBotao = await GarantirPixAsync(ultima, contato, agora);
+                if (doBotao.Erro != null) return new(null, null, null, doBotao.Erro, doBotao.ErroTransitorio);
+                preparadas[ultima.Id] = doBotao;
+            }
 
             // Links primeiro: renovar o Pix recalcula o ValorCobrado que o valor do mes passado usa.
             for (var i = 0; i < valores.Count; i++)
@@ -590,12 +614,12 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                 var inicio = mesAtual ? inicioMesAtual : inicioMesAtual.AddMonths(-1);
                 var cobranca = DoMes(inicio);
                 if (cobranca == null)
-                    return new(null, null, $"O contato não tem cobrança em aberto com vencimento em {ResolvedorDeVariaveis.NomeDoMes(inicio).ToLowerInvariant()}/{inicio.Year}.", false);
+                    return new(null, null, null, $"O contato não tem cobrança em aberto com vencimento em {ResolvedorDeVariaveis.NomeDoMes(inicio).ToLowerInvariant()}/{inicio.Year}.", false);
 
                 if (!preparadas.TryGetValue(cobranca.Id, out var preparada))
                 {
                     preparada = await GarantirPixAsync(cobranca, contato, agora);
-                    if (preparada.Erro != null) return new(null, null, preparada.Erro, preparada.ErroTransitorio);
+                    if (preparada.Erro != null) return new(null, null, null, preparada.Erro, preparada.ErroTransitorio);
                     preparadas[cobranca.Id] = preparada;
                 }
 
@@ -615,10 +639,10 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
                         : CalculoCobrancaPix.ValorAtualizado(cobranca.Valor, contato.TaxaJuros, contato.TaxaJurosMensal, cobranca.DataVencimento, agora));
 
                 if (string.IsNullOrEmpty(valores[i]))
-                    return new(null, null, "O cadastro do contato está sem valor da fatura.", false);
+                    return new(null, null, null, "O cadastro do contato está sem valor da fatura.", false);
             }
 
-            return new(valores, doLink, null, false);
+            return new(valores, doLink, doBotao, null, false);
         }
 
         public string? AplicarNasVariaveis(List<string> valores, CobrancaPreparada? preparada)
