@@ -16,7 +16,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Contato.CriaContato
 
             RuleFor(x => x.Telefone2)
                 .MaximumLength(50).WithMessage("O telefone 2 deve ter no máximo 50 caracteres.")
-                .Must((cmd, tel2) => TelefoneHelper.FormatarParaMeta(tel2) != TelefoneHelper.FormatarParaMeta(cmd.Telefone))
+                .Must((cmd, tel2) => !TelefoneHelper.MesmoNumero(tel2, cmd.Telefone))
                 .WithMessage("O telefone 2 não pode ser igual ao telefone principal.")
                 .When(x => !string.IsNullOrWhiteSpace(x.Telefone2));
 

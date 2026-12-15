@@ -256,7 +256,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemTemplateMe
 
                 if (contatoId == null || !telefone2PorContato.TryGetValue(contatoId, out var telefone2)) continue;
                 if (!jaExpandidos.Add(contatoId)) continue;
-                if (Helpers.TelefoneHelper.FormatarParaMeta(telefone2) == Helpers.TelefoneHelper.FormatarParaMeta(telefones[i])) continue;
+                if (Helpers.TelefoneHelper.MesmoNumero(telefone2, telefones[i])) continue;
 
                 novosTelefones.Add(telefone2);
                 novosContatosIds.Add(contatoId);

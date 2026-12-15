@@ -1,6 +1,7 @@
 using Dapper;
 using ProjetoMetaMensagem.Dominio.Common;
 using ProjetoMetaMensagem.Dominio.Interfaces.Repositorios;
+using ProjetoMetaMensagem.Dominio.Servicos;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -47,7 +48,7 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 LEFT JOIN Usuario u ON u.Id = h.UsuarioId
                 WHERE (@EmpresaId IS NULL OR h.EmpresaId = @EmpresaId)
                   AND (@DataInicio IS NULL OR h.DataEnvio >= @DataInicio)
-                  AND (@DataFim IS NULL OR h.DataEnvio <= @DataFim)
+                  AND (@DataFim IS NULL OR h.DataEnvio < @DataFim)
                   AND (
                       @Situacao IS NULL OR @Situacao = @Enviadas
                       OR (@Situacao = @ComErro AND h.StatusEntrega = 'failed')
@@ -76,7 +77,7 @@ namespace ProjetoMetaMensagem.Data.Repositorios
                 LEFT JOIN Contato c ON c.Id = m.ContatoId
                 WHERE (@EmpresaId IS NULL OR m.EmpresaId = @EmpresaId)
                   AND (@DataInicio IS NULL OR m.DataRecebimento >= @DataInicio)
-                  AND (@DataFim IS NULL OR m.DataRecebimento <= @DataFim)
+                  AND (@DataFim IS NULL OR m.DataRecebimento < @DataFim)
                   AND (@Situacao IS NULL OR @Situacao = @Recebidas)
 
                 ORDER BY DataHora DESC
@@ -85,11 +86,12 @@ namespace ProjetoMetaMensagem.Data.Repositorios
             var parametros = new
             {
                 EmpresaId = empresaId,
-                DataInicio = dataInicio?.Date,
-                // O <input type="date"> da tela manda a data com hora 00:00, e a comparacao e
-                // "<= @DataFim". Sem empurrar pro fim do dia, filtrar "de hoje ate hoje" (o caso
-                // mais comum) nao trazia NADA, porque toda mensagem do dia e posterior a 00:00.
-                DataFim = dataFim?.Date.AddDays(1).AddTicks(-1),
+                // O dia escolhido e de Brasilia, mas as colunas guardam o relogio do servidor (UTC em producao).
+                DataInicio = dataInicio.HasValue ? HorarioBrasilia.DeBrasiliaParaServidor(dataInicio.Value.Date) : (DateTime?)null,
+                // A tela manda a data final com hora 00:00: o limite e o inicio do dia seguinte, exclusivo,
+                // senao filtrar "de hoje ate hoje" nao traz nada. Nao usar 23:59:59.9999999: o DATETIME
+                // do SQL Server arredonda para a meia-noite seguinte.
+                DataFim = dataFim.HasValue ? HorarioBrasilia.DeBrasiliaParaServidor(dataFim.Value.Date.AddDays(1)) : (DateTime?)null,
                 Skip = pagina * tamanhoPagina,
                 Take = tamanhoPagina,
                 OrigemDisparador = OrigemDisparo.DisparadorDeMensagem,

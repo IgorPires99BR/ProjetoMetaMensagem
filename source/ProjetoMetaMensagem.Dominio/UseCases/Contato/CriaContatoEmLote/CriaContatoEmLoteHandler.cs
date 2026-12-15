@@ -61,7 +61,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Contato.CriaContatoEmLote
                     UsuarioId = command.UsuarioId,
                     EmpresaId = command.IdEmpresa,
                     NomeContato = item.Nome,
-                    Telefone = item.Telefone,
+                    Telefone = Helpers.TelefoneHelper.CorrigirDdiInvertido(item.Telefone),
                     // Hora local, igual ao resto do sistema (a criacao de contato individual
                     // usa DateTime.Now): misturar os dois deixava a data do contato importado
                     // adiantada em relacao ao cadastrado pela tela.

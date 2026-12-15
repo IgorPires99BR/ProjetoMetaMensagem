@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using ProjetoMetaMensagem.Dominio.Common;
 using ProjetoMetaMensagem.Dominio.Interfaces;
 using ProjetoMetaMensagem.Dominio.Interfaces.Mediator;
+using ProjetoMetaMensagem.Dominio.Servicos;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -145,7 +146,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaChatsAtivos
                              : null,
                          Telefone = maisRecente.Telefone,
                          UltimaMensagem = maisRecente.Conteudo,
-                         DataUltimaMensagem = maisRecente.Data,
+                         DataUltimaMensagem = HorarioBrasilia.DoServidorParaBrasilia(maisRecente.Data),
                          QuantidadeNaoLidas = naoLidas,
                          // Aguardando atendente NAO conta como "respondendo por flow": o bot
                          // parou de conduzir, entao a tela nao pode sugerir que esta coberto.

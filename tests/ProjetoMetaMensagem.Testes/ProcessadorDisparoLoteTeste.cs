@@ -173,6 +173,22 @@ public class ProcessadorDisparoLoteTeste
         Assert.Single(c.Historicos);
     }
 
+    [Theory]
+    [InlineData("1155999990000")] // 55 depois do DDD
+    [InlineData("551199990000")] // sem o 9
+    public async Task Telefone2_que_e_o_mesmo_WhatsApp_nao_recebe_a_mensagem_de_novo(string telefone2)
+    {
+        var c = new Cenario(telefone2);
+        var chamadas = 0;
+        c.AoEnviar = _ => { chamadas++; return Aceito(); };
+
+        await c.Processador.ProcessarProximoAsync();
+
+        Assert.Equal(StatusDisparoItem.Enviado, c.Item.Status);
+        Assert.Equal(1, chamadas);
+        Assert.Single(c.Historicos);
+    }
+
     [Fact]
     public async Task Provedor_de_Pix_fora_tenta_de_novo_sem_chamar_a_Meta()
     {

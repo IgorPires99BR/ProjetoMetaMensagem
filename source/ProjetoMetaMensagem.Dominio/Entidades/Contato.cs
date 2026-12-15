@@ -27,7 +27,7 @@ namespace ProjetoMetaMensagem.Dominio.Entidades
             Id = Guid.NewGuid();
             UsuarioId = command.UsuarioId;
             EmpresaId = command.EmpresaId;
-            Telefone = command.Telefone;
+            Telefone = Helpers.TelefoneHelper.CorrigirDdiInvertido(command.Telefone);
             Telefone2 = NormalizarTelefone2(command.Telefone2);
             NomeContato = command.NomeContato;
             Email = command.Email;
@@ -45,7 +45,7 @@ namespace ProjetoMetaMensagem.Dominio.Entidades
             Id = command.Id;
             UsuarioId = command.UsuarioId;
             EmpresaId = command.EmpresaId;
-            Telefone = command.Telefone;
+            Telefone = Helpers.TelefoneHelper.CorrigirDdiInvertido(command.Telefone);
             Telefone2 = NormalizarTelefone2(command.Telefone2);
             NomeContato = command.NomeContato;
             Email = command.Email;
@@ -61,7 +61,7 @@ namespace ProjetoMetaMensagem.Dominio.Entidades
         // O front manda "" quando o campo fica em branco; grava NULL pra o disparo nao tentar
         // enviar para um numero vazio.
         private static string? NormalizarTelefone2(string? telefone2) =>
-            string.IsNullOrWhiteSpace(telefone2) ? null : telefone2.Trim();
+            string.IsNullOrWhiteSpace(telefone2) ? null : Helpers.TelefoneHelper.CorrigirDdiInvertido(telefone2.Trim());
 
         [Key]
         public Guid Id { get; set; }

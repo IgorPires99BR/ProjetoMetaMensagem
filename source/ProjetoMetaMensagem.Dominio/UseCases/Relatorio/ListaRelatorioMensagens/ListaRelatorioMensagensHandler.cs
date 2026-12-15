@@ -4,6 +4,7 @@ using ProjetoMetaMensagem.Dominio.Common;
 using ProjetoMetaMensagem.Dominio.Helpers.MensagemFormatter;
 using ProjetoMetaMensagem.Dominio.Interfaces;
 using ProjetoMetaMensagem.Dominio.Interfaces.Mediator;
+using ProjetoMetaMensagem.Dominio.Servicos;
 using System;
 using System.Threading.Tasks;
 
@@ -44,6 +45,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Relatorio.ListaRelatorioMensagens
                 foreach (var mensagem in mensagens)
                 {
                     mensagem.Conteudo = MensagemFormatter.FormatarConteudo(mensagem.Conteudo);
+                    mensagem.DataHora = HorarioBrasilia.DoServidorParaBrasilia(mensagem.DataHora);
                 }
 
                 response.AddValue(new ListaRelatorioMensagensResult { Mensagens = mensagens });

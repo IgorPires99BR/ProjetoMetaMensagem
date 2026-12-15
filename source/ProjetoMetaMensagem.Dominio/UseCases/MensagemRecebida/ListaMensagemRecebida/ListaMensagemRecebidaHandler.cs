@@ -4,8 +4,10 @@ using ProjetoMetaMensagem.Dominio.Help.Error;
 using ProjetoMetaMensagem.Dominio.Helpers.MensagemFormatter;
 using ProjetoMetaMensagem.Dominio.Interfaces;
 using ProjetoMetaMensagem.Dominio.Interfaces.Mediator;
+using ProjetoMetaMensagem.Dominio.Servicos;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -64,7 +66,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaMensagemRec
                         Id = x.Id,
                         From = x.Origem,
                         Text = x.Origem == "bot" ? MensagemFormatter.FormatarConteudo(x.Texto) : (x.Texto ?? string.Empty),
-                        Time = x.Data.ToString("HH:mm"),
+                        Time = HorarioBrasilia.DoServidorParaBrasilia(x.Data).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture),
                         Wamid = x.Wamid,
                         Status = x.Status,
                         Erro = x.Erro,

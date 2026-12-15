@@ -23,7 +23,7 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.MensagemRecebida.ListaMensagemRec
         public string Text { get; set; } = string.Empty;
 
         /// <summary>
-        /// Hora formatada em string (HH:mm) para exibição direta nos balões do chat
+        /// Data e hora de Brasília em string (dd/MM/yyyy HH:mm) para exibição direta nos balões do chat
         /// </summary>
         public string Time { get; set; } = string.Empty;
 

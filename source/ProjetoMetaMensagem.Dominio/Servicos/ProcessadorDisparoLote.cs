@@ -177,7 +177,7 @@ namespace ProjetoMetaMensagem.Dominio.Servicos
 
             // Telefone2 (dois socios, por exemplo) recebe a mesma mensagem, com a mesma cobranca.
             if (!string.IsNullOrWhiteSpace(contato.Telefone2)
-                && TelefoneHelper.FormatarParaMeta(contato.Telefone2) != TelefoneHelper.FormatarParaMeta(contato.Telefone))
+                && !TelefoneHelper.MesmoNumero(contato.Telefone2, contato.Telefone))
             {
                 envio.Telefones.Add(contato.Telefone2);
                 envio.ContatosIds.Add(contatoId);
