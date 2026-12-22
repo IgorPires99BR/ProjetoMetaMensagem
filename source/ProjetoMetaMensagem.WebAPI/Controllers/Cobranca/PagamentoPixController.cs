@@ -55,7 +55,12 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Cobranca
             var nomeEmpresa = WebUtility.HtmlEncode(empresa?.Nome ?? "");
             var valor = (cobranca.ValorCobrado ?? cobranca.Valor).ToString("N2", Brasil);
             var vencimento = cobranca.DataVencimento.ToString("dd/MM/yyyy", Brasil);
-            var linhaEmpresa = nomeEmpresa == "" ? "" : $@"<p class=""linha""><span>Cobrança de</span><strong>{nomeEmpresa}</strong></p>";
+            // Nome como esta na aba Contatos: o titular da fatura (NomeCliente) e, sem ele, quem
+            // atende o WhatsApp (NomeContato).
+            var contato = await _unitOfWork.Contato.ObterPorId(cobranca.ContatoId, cobranca.EmpresaId);
+            var nomeCliente = WebUtility.HtmlEncode(NomeDoCliente(contato));
+            var linhaEmpresa = (nomeEmpresa == "" ? "" : $@"<p class=""linha""><span>Cobrança de</span><strong>{nomeEmpresa}</strong></p>")
+                + (nomeCliente == "" ? "" : $@"<p class=""linha""><span>Cliente</span><strong>{nomeCliente}</strong></p>");
 
             string corpo;
             if (cobranca.Status == StatusCobrancaCliente.Paga)
@@ -108,6 +113,11 @@ document.getElementById('copiar').addEventListener('click', function () {{
             Response.Headers.CacheControl = "no-store";
             return Content(Montar(titulo, corpo), "text/html; charset=utf-8");
         }
+
+        public static string NomeDoCliente(Dominio.Entidades.Contato? contato) =>
+            !string.IsNullOrWhiteSpace(contato?.NomeCliente) ? contato.NomeCliente.Trim()
+            : !string.IsNullOrWhiteSpace(contato?.NomeContato) ? contato.NomeContato.Trim()
+            : "";
 
         // Na conta da plataforma o app do banco mostra outro recebedor, nao a empresa que o cliente
         // conhece: sem este aviso, o Pix parece golpe.

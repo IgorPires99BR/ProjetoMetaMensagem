@@ -21,6 +21,10 @@ namespace ProjetoMetaMensagem.Servico.Configuration
         // diferente da ApiKey). O Asaas devolve no cabecalho asaas-access-token.
         public string? WebhookToken { get; set; }
 
+        // Token do mecanismo de seguranca "Autorizacao de saque via webhook" (painel: Integracoes >
+        // Mecanismos de seguranca). Separado do WebhookToken: vazar um nao abre o outro.
+        public string? AutorizacaoSaqueToken { get; set; }
+
         // O Asaas exige User-Agent nas contas criadas a partir de 2024.
         public string UserAgent { get; set; } = "ContactSolution";
 

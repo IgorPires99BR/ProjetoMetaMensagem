@@ -247,6 +247,9 @@ namespace ProjetoMetaMensagem.WebAPI.Controllers.Empresa
                 if (!this.EhAdmin() && !this.EhAdminDaPlataforma())
                     return StatusCode(403, new { mensagem = "Apenas administradores podem criar a subconta da empresa.", tipo = "Negocio" });
 
+                // Do token, nunca do corpo: so o admin da plataforma troca a conta propria pela subconta.
+                command.SolicitanteEhAdminDaPlataforma = this.EhAdminDaPlataforma();
+
                 var resultado = await _mediator.Send(command);
                 return this.ValidateResponse((int)HttpStatusCode.Created, resultado);
             }

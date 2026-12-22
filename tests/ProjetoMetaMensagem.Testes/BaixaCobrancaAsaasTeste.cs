@@ -7,6 +7,7 @@ using ProjetoMetaMensagem.Dominio.Common;
 using ProjetoMetaMensagem.Dominio.Servicos;
 using ProjetoMetaMensagem.Dominio.UseCases.CobrancaCliente.AlteraAtivoCobrancaCliente;
 using ProjetoMetaMensagem.Dominio.UseCases.CobrancaCliente.SimulaPagamentoSandbox;
+using ProjetoMetaMensagem.Dominio.UseCases.Empresa.CriaSubcontaAsaas;
 using ProjetoMetaMensagem.Dominio.UseCases.Messages.EnviarMensagemTemplateMetaLote;
 using Xunit;
 
@@ -835,6 +836,75 @@ public class BaixaCobrancaAsaasTeste
         return (pix, preparadas[contato.Id]);
     }
 
+    // Sebrecon saindo da conta Asaas propria para uma subconta aberta pela plataforma.
+    [Fact]
+    public async Task Admin_da_plataforma_abre_subconta_no_lugar_da_carteira_externa()
+    {
+        var (handler, pix, dados, repositorio) = CenarioSubconta(carteiraExterna: true);
+
+        var r = await handler.Handle(ComandoSubconta(dados.EmpresaId, substituir: true, adminPlataforma: true));
+
+        Assert.False(r.HasValidations, string.Join(" | ", r.Erros));
+        Assert.Single(pix.SubcontasCriadas);
+        Assert.Equal(1, repositorio.Salvamentos);
+        Assert.Equal("acc_nova", dados.AsaasContaId);
+        Assert.Equal("00000000-0000-0000-0000-00000000c0de", dados.AsaasWalletId);
+        Assert.Equal("cripto:$aact_subconta", dados.AsaasApiKeyCriptografada);
+        Assert.False(dados.CarteiraExterna);
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]   // carteira externa sem marcar a substituicao
+    [InlineData(true, true, false)]   // admin da empresa tentando trocar a conta que recebe
+    [InlineData(false, true, true)]   // subconta da plataforma: troca so pelo suporte
+    public async Task Subconta_nao_substitui_conta_de_repasse_sem_as_condicoes(bool carteiraExterna, bool substituir, bool adminPlataforma)
+    {
+        var (handler, pix, dados, repositorio) = CenarioSubconta(carteiraExterna);
+        var walletAntes = dados.AsaasWalletId;
+
+        var r = await handler.Handle(ComandoSubconta(dados.EmpresaId, substituir, adminPlataforma));
+
+        Assert.True(r.HasValidations);
+        Assert.Empty(pix.SubcontasCriadas);
+        Assert.Equal(0, repositorio.Salvamentos);
+        Assert.Equal(walletAntes, dados.AsaasWalletId);
+    }
+
+    private static (CriaSubcontaAsaasHandler, PixFalso, DadosBancariosEmpresa, DadosBancariosFalso) CenarioSubconta(bool carteiraExterna)
+    {
+        var empresaId = Guid.NewGuid();
+        var dados = new DadosBancariosEmpresa
+        {
+            EmpresaId = empresaId,
+            ProvedorRecebimento = ProvedorCobranca.Asaas,
+            AsaasWalletId = "wal_sebrecon",
+            AsaasContaId = carteiraExterna ? null : "acc_sebrecon"
+        };
+        var repositorio = new DadosBancariosFalso(dados);
+        var pix = new PixFalso("PENDING");
+        var uow = new UnitOfWorkFalso(new CobrancaRepositorioFalso(new CobrancaCliente()), repositorio,
+            new EmpresaFalsa(new Empresa { Id = empresaId, Nome = "Sebrecon", Cnpj = "19.183.412/0001-32" }));
+        var handler = new CriaSubcontaAsaasHandler(uow, pix, new CriptografiaFalsa(), NullLogger<CriaSubcontaAsaasHandler>.Instance);
+        return (handler, pix, dados, repositorio);
+    }
+
+    private static CriaSubcontaAsaasCommand ComandoSubconta(Guid empresaId, bool substituir, bool adminPlataforma) => new()
+    {
+        EmpresaId = empresaId,
+        Nome = "Sebrecon Contabilidade Ltda",
+        Email = "financeiro@sebrecon.com.br",
+        CpfCnpj = "19.183.412/0001-32",
+        TipoEmpresa = "LIMITED",
+        Celular = "(11) 99999-8888",
+        FaturamentoMensal = 50000m,
+        Endereco = "Rua Teste",
+        Numero = "100",
+        Bairro = "Centro",
+        Cep = "01001-000",
+        SubstituirCarteiraExterna = substituir,
+        SolicitanteEhAdminDaPlataforma = adminPlataforma
+    };
+
     // Criptografia reversivel e visivel: o teste confere qual token chegou ao provedor.
     private class CriptografiaFalsa : ICriptografiaService
     {
@@ -877,7 +947,12 @@ public class BaixaCobrancaAsaasTeste
         private readonly DadosBancariosEmpresa _dados;
         public DadosBancariosFalso(DadosBancariosEmpresa dados) => _dados = dados;
         public Task<DadosBancariosEmpresa?> ObterPorEmpresa(Guid empresaId) => Task.FromResult<DadosBancariosEmpresa?>(_dados);
-        public Task Salvar(DadosBancariosEmpresa dados) => throw new NotSupportedException();
+        public int Salvamentos { get; private set; }
+        public Task Salvar(DadosBancariosEmpresa dados)
+        {
+            Salvamentos++;
+            return Task.CompletedTask;
+        }
         public Task<IEnumerable<DadosBancariosEmpresa>> ObterComMercadoPagoVencendo(DateTime ate) => throw new NotSupportedException();
     }
 
@@ -991,7 +1066,13 @@ public class BaixaCobrancaAsaasTeste
             return Task.FromResult(new PagadorPix("Clientes Sebrecon", "19183412000132", null));
         }
 
-        public Task<SubcontaCriada> CriarSubcontaAsync(NovaSubconta subconta) => throw new NotSupportedException();
+        public List<NovaSubconta> SubcontasCriadas { get; } = new();
+
+        public Task<SubcontaCriada> CriarSubcontaAsync(NovaSubconta subconta)
+        {
+            SubcontasCriadas.Add(subconta);
+            return Task.FromResult(new SubcontaCriada("acc_nova", "00000000-0000-0000-0000-00000000c0de", "$aact_subconta"));
+        }
         public Task<SituacaoSubconta> ConsultarSituacaoSubcontaAsync(string apiKeySubconta) => throw new NotSupportedException();
         public Task TestarCredenciaisAsync() => Task.CompletedTask;
 

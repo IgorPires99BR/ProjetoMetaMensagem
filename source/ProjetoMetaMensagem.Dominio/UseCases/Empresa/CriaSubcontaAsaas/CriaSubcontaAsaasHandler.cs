@@ -53,12 +53,22 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Empresa.CriaSubcontaAsaas
                             ?? new DadosBancariosEmpresa { EmpresaId = command.EmpresaId };
 
                 // Cada criacao abre uma conta nova no Asaas (com possivel tarifa); trocar de
-                // subconta e decisao do suporte, direto no banco.
-                if (dados.TemSubconta)
+                // subconta e decisao do suporte, direto no banco. A unica troca aceita e sair da
+                // conta propria da empresa, e so pelo admin da plataforma, que responde pelo repasse.
+                var substituindoCarteira = dados.CarteiraExterna && command.SubstituirCarteiraExterna;
+                if (dados.TemSubconta && !substituindoCarteira)
                 {
-                    response.AddErro("Esta empresa já tem uma subconta Asaas. Para trocar, fale com o suporte da Contact Solution.");
+                    response.AddErro(dados.CarteiraExterna
+                        ? "Esta empresa já repassa para a conta Asaas própria dela. Marque a opção de substituir para abrir a subconta no lugar."
+                        : "Esta empresa já tem uma subconta Asaas. Para trocar, fale com o suporte da Contact Solution.");
                     return response;
                 }
+                if (substituindoCarteira && !command.SolicitanteEhAdminDaPlataforma)
+                {
+                    response.AddErro("Apenas a conta de plataforma pode trocar a conta Asaas própria da empresa por uma subconta.", 403);
+                    return response;
+                }
+                var walletAnterior = dados.AsaasWalletId;
 
                 // A apiKey so vem nesta resposta: sem a chave de criptografia nao ha como guarda-la,
                 // e criar a conta mesmo assim perderia o acesso a ela para sempre.
@@ -105,6 +115,10 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Empresa.CriaSubcontaAsaas
                     throw;
                 }
                 _unitOfWork.Commit();
+
+                if (walletAnterior != null)
+                    _logger.LogInformation("AsaasPix: subconta {ContaId} (wallet {WalletId}) substitui a carteira externa {WalletAnterior} da empresa {EmpresaId}",
+                        subconta.Id, subconta.WalletId, walletAnterior, command.EmpresaId);
 
                 dados.DataAtualizacao = DateTime.Now;
                 response.AddValue(new CriaSubcontaAsaasResult

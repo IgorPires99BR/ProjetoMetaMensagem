@@ -26,5 +26,12 @@ namespace ProjetoMetaMensagem.Dominio.UseCases.Empresa.CriaSubcontaAsaas
         public string? Complemento { get; set; }
         public string? Bairro { get; set; }
         public string? Cep { get; set; }
+
+        // True = abre a subconta no lugar da conta Asaas propria ja vinculada (caso da Sebrecon).
+        // Subconta criada pela plataforma continua sem troca por aqui: cada criacao e uma conta nova.
+        public bool SubstituirCarteiraExterna { get; set; }
+
+        // Vem do token, nunca do corpo (preenchido pelo controller).
+        public bool SolicitanteEhAdminDaPlataforma { get; set; }
     }
 }
